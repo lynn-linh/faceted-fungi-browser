@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mushroom Photo Browser</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; color:#222; background:#fafafa; }
+  header { padding:24px 32px; background:white; border-bottom:1px solid #ddd; }
+  h1 { margin:0 0 8px; font-size:24px; }
+  .setup { color:#666; font-size:14px; }
+  .controls { padding:16px 32px; background:white; border-bottom:1px solid #ddd; display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+  button, input[type=file] { font:inherit; }
+  button { padding:8px 12px; border:1px solid #bbb; border-radius:6px; background:white; cursor:pointer; }
+  button:hover { background:#f0f0f0; }
+  .layout { display:grid; grid-template-columns:280px 1fr; min-height:calc(100vh - 130px); }
+  aside { padding:24px; border-right:1px solid #ddd; background:white; overflow:auto; }
+  main { padding:24px 32px; }
+  .facet { margin-bottom:26px; }
+  .facet h3 { margin:0 0 10px; font-size:15px; }
+  .facet details { margin:2px 0; }
+  .facet details > div { padding-left:18px; }
+  .facet summary { cursor:pointer; list-style:none; padding:3px 0; display:flex; align-items:flex-start; }
+  .facet summary::-webkit-details-marker { display:none; }
+  .facet summary:before { content:"▸"; flex:none; display:inline-block; width:18px; color:#777; }
+  .facet details[open] > summary:before { content:"▾"; }
+  .facet label { display:block; padding:3px 0 3px 20px; font-size:14px; cursor:pointer; }
+  .facet .leaf-row { padding-left:18px; }
+  .facet .leaf-row label { padding-left:0; }
+  .facet input { margin-right:7px; }
+  .count { color:#888; }
+  .active { padding:8px 10px; margin-bottom:16px; background:#f2f2f2; border-radius:6px; font-size:13px; }
+  .results-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:20px; }
+  .card { background:white; border:1px solid #ddd; border-radius:8px; overflow:hidden; }
+  .card img { display:block; width:100%; aspect-ratio:4/3; object-fit:cover; background:#eee; }
+  .card .body { padding:12px; }
+  .card .title { font-weight:600; margin-bottom:2px; }
+  .card .card-id { color:#888; font-size:12px; margin-bottom:8px; }
+  .tags { display:flex; flex-wrap:wrap; gap:4px; }
+  .tag { font-size:11px; background:#eee; padding:3px 6px; border-radius:4px; }
+  .empty { color:#777; padding:40px 0; }
+  .help { color:#777; font-size:13px; line-height:1.5; }
+  @media (max-width:700px) {
+    .layout { grid-template-columns:1fr; }
+    aside { border-right:0; border-bottom:1px solid #ddd; }
+    main { padding:20px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Mushroom Photo Browser</h1>
+  <div class="setup" id="status">Choose a TSV and an image folder to begin.</div>
+</header>
+
+<div class="controls">
+  <label><strong>TSV:</strong> <input id="tsv" type="file" accept=".tsv,.txt"></label>
+  <label><strong>Images:</strong> <input id="images" type="file" accept="image/*" webkitdirectory directory multiple></label>
+  <label><strong>Hierarchy (optional):</strong> <input id="hierarchy" type="file" accept=".tsv,.txt"></label>
+  <button id="clear">Clear filters</button>
+</div>
+
+<div class="layout">
+  <aside id="facets">
+    <div class="help">
+      Your TSV should have one row per image. The first column should be
+      <code>image</code>. A <code>title</code> column, if present, labels
+      each card. Columns headed <code>facet: Name</code> (e.g.
+      <code>facet: Material</code>) become facets; other columns are
+      ignored.
+      <br><br>
+      Hierarchies are written with <code>&gt;</code>, e.g.
+      <code>Furniture &gt; Seating &gt; Chair</code>.
+      <br><br>
+      If your facet values are flat (e.g. plain tags), you can instead
+      group them with a separate hierarchy file: one line per grouping,
+      like <code>Tags: Animals &gt; Birds</code>. This nests the existing
+      value <code>Birds</code> under <code>Animals</code> without
+      changing your TSV.
+    </div>
+  </aside>
+
+  <main>
+    <div class="results-header">
+      <strong id="resultCount">0 objects</strong>
+    </div>
+    <div id="active" class="active" hidden></div>
+    <div id="grid" class="grid"></div>
+    <div id="empty" class="empty" hidden>No objects match the selected facets.</div>
+  </main>
+</div>
+
+<script>
+let rows = [];
+let headers = [];
+let imageMap = new Map();
+let selected = new Map();
+let hierarchy = new Map(); // facet label -> Map(flat value -> full path)
+
+const $ = id => document.getElementById(id);
+
+$("tsv").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  parseTSV(text);
+  render();
+});
+
+$("images").addEventListener("change", e => {
+  imageMap.clear();
+  for (const file of e.target.files) {
+    // Map both the full relative path and the basename.
+    imageMap.set(file.webkitRelativePath, URL.createObjectURL(file));
+    imageMap.set(file.name, URL.createObjectURL(file));
+  }
+  render();
+});
+
+$("hierarchy").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  hierarchy = parseHierarchy(text);
+  render();
+});
+
+$("clear").addEventListener("click", () => {
+  selected.clear();
+  render();
+});
+
+function parseTSV(text) {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(x => x.trim());
+  if (!lines.length) return;
+
+  headers = lines[0].split("\t").map(x => x.trim());
+  rows = lines.slice(1).map(line => {
+    const cells = line.split("\t");
+    const obj = {};
+    headers.forEach((h, i) => obj[h] = (cells[i] ?? "").trim());
+    return obj;
+  });
+
+  const title = headers.includes("title") ? "Mushroom Photo Browser" : "Mushroom Photo Browser";
+  $("title").textContent = title;
+  $("status").textContent =
+    `${rows.length} objects loaded · ${facetHeaders().length} facets`;
+}
+
+// A column becomes a facet only when its header is prefixed with
+// "facet: ", e.g. "facet: Material". Everything else (like "title") is
+// a plain display column and is never turned into a facet.
+const FACET_PREFIX = /^facet\s*:\s*/i;
+
+function facetHeaders() {
+  return headers.slice(1).filter(h => FACET_PREFIX.test(h.trim()));
+}
+
+function facetLabel(header) {
+  return header.trim().replace(FACET_PREFIX, "");
+}
+
+function splitValues(value) {
+  // Multiple values within one cell may be separated by " | ".
+  return value.split(/\s*\|\s*/).map(x => x.trim()).filter(Boolean);
+}
+
+function hierarchyParts(value) {
+  return value.split(/\s*>\s*/).map(x => x.trim()).filter(Boolean);
+}
+
+// Parses an optional hierarchy file that groups otherwise-flat facet
+// values under parent categories without editing the main TSV. One
+// grouping per line: "<facet label>: <parent> > ... > <existing value>".
+// e.g. "Tags: Animals > Birds" nests the flat value "Birds" under "Animals".
+function parseHierarchy(text) {
+  const lines = [];
+  for (const raw of text.replace(/^﻿/, "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const sep = line.indexOf(":");
+    if (sep === -1) continue;
+    const facet = line.slice(0, sep).trim();
+    const parts = hierarchyParts(line.slice(sep + 1));
+    if (parts.length) lines.push({ facet, parts });
+  }
+
+  const map = new Map(); // facet -> Map(value -> full path)
+  const explicit = new Map(); // facet -> Set(values with their own line)
+
+  // Pass 1: each line's own leaf (last segment) is an explicit mapping.
+  for (const { facet, parts } of lines) {
+    if (!map.has(facet)) { map.set(facet, new Map()); explicit.set(facet, new Set()); }
+    const leaf = parts.at(-1);
+    map.get(facet).set(leaf, parts.join(" > "));
+    explicit.get(facet).add(leaf);
+  }
+
+  // Pass 2: every intermediate segment is an implicit mapping to its own
+  // prefix path — e.g. "Animals > Birds > Dogs" also implies "Birds"
+  // maps to "Animals > Birds" — unless that segment has its own explicit
+  // line elsewhere, which always wins.
+  for (const { facet, parts } of lines) {
+    const facetMap = map.get(facet);
+    const facetExplicit = explicit.get(facet);
+    for (let i = 0; i < parts.length - 1; i++) {
+      const segment = parts[i];
+      if (facetExplicit.has(segment)) continue;
+      facetMap.set(segment, parts.slice(0, i + 1).join(" > "));
+    }
+  }
+
+  return map;
+}
+
+// The facet values for a row, with any groupings from the hierarchy
+// file applied (a flat value becomes its full "Parent > ... > value" path).
+function expandedValues(facetHeader, row) {
+  const grouping = hierarchy.get(facetLabel(facetHeader));
+  const raw = splitValues(row[facetHeader] || "");
+  if (!grouping) return raw;
+  return raw.map(v => grouping.get(v) || v);
+}
+
+function getFacetTree(values) {
+  const root = { children: new Map(), values: [] };
+
+  for (const value of values) {
+    const parts = hierarchyParts(value);
+    let node = root;
+    let path = "";
+    parts.forEach(part => {
+      path = path ? path + " > " + part : part;
+      if (!node.children.has(part))
+        node.children.set(part, { children: new Map(), path, values: [] });
+      node = node.children.get(part);
+    });
+    node.values.push(value);
+  }
+  return root;
+}
+
+function matchingRows() {
+  return rows.filter(row => {
+    for (const [facet, choices] of selected) {
+      if (!choices.size) continue;
+      const rowValues = expandedValues(facet, row);
+      // OR within a facet; AND across facets.
+      const matches = [...choices].some(choice =>
+        rowValues.some(v => v === choice || v.startsWith(choice + " > "))
+      );
+      if (!matches) return false;
+    }
+    return true;
+  });
+}
+
+function renderFacets() {
+  const container = $("facets");
+  container.innerHTML = "";
+
+  facetHeaders().forEach(facet => {
+    const section = document.createElement("section");
+    section.className = "facet";
+    const h = document.createElement("h3");
+    h.textContent = facetLabel(facet);
+    section.appendChild(h);
+
+    const values = [...new Set(rows.flatMap(r => expandedValues(facet, r)))].sort();
+    const tree = getFacetTree(values);
+    // Counts are disjunctive: always computed against the full dataset,
+    // not narrowed by whatever's currently selected (in this or other
+    // facets), so numbers don't shift around as you filter.
+    section.appendChild(renderTree(tree, facet, rows));
+    container.appendChild(section);
+  });
+}
+
+function renderTree(node, facet, visibleRows) {
+  const wrap = document.createElement("div");
+
+  [...node.children.values()].sort((a,b) =>
+    a.path.localeCompare(b.path, undefined, {numeric:true})
+  ).forEach(child => {
+    const count = visibleRows.filter(r =>
+      expandedValues(facet, r).some(v =>
+        v === child.path || v.startsWith(child.path + " > ")
+      )
+    ).length;
+
+    const label = document.createElement("label");
+    label.style.paddingLeft = "0";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = selected.get(facet)?.has(child.path) || false;
+
+    cb.addEventListener("change", () => {
+      if (!selected.has(facet)) selected.set(facet, new Set());
+      const set = selected.get(facet);
+      cb.checked ? set.add(child.path) : set.delete(child.path);
+      if (!set.size) selected.delete(facet);
+      render();
+    });
+
+    label.appendChild(cb);
+    label.appendChild(document.createTextNode(child.path.split(" > ").at(-1) + " "));
+    const countSpan = document.createElement("span");
+    countSpan.className = "count";
+    countSpan.textContent = `(${count})`;
+    label.appendChild(countSpan);
+
+    if (child.children.size) {
+      // Has sub-values: wrap in a collapsible <details> with a disclosure arrow.
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      // Put checkbox directly in summary so parent categories are selectable.
+      summary.appendChild(label);
+      details.appendChild(summary);
+      details.open = true;
+      details.appendChild(renderTree(child, facet, visibleRows));
+      wrap.appendChild(details);
+    } else {
+      // Leaf value: no children to expand, so no disclosure arrow.
+      const row = document.createElement("div");
+      row.className = "leaf-row";
+      row.appendChild(label);
+      wrap.appendChild(row);
+    }
+  });
+  return wrap;
+}
+
+function renderActive() {
+  const parts = [];
+  for (const [facet, choices] of selected) {
+    for (const choice of choices) parts.push(`${facetLabel(facet)}: ${choice}`);
+  }
+  $("active").hidden = parts.length === 0;
+  $("active").textContent = parts.length ? "Filters: " + parts.join(" · ") : "";
+}
+
+function renderCards() {
+  const results = matchingRows();
+  const grid = $("grid");
+  grid.innerHTML = "";
+
+  results.forEach(row => {
+    const card = document.createElement("article");
+    card.className = "card";
+
+    const img = document.createElement("img");
+    const src = imageMap.get(row.image) ||
+                imageMap.get(row.image.replace(/^.*[\/\\]/, ""));
+    const cardTitle = row.title || "Untitled";
+    const imageId = row.image.replace(/\.[^./\\]+$/, "");
+
+    if (src) {
+      img.src = src;
+      img.alt = cardTitle;
+    } else {
+      img.alt = "Image not found: " + row.image;
+      img.style.visibility = "hidden";
+    }
+
+    const body = document.createElement("div");
+    body.className = "body";
+
+    const title = document.createElement("div");
+    title.className = "title";
+    title.textContent = cardTitle;
+    body.appendChild(title);
+
+    const id = document.createElement("div");
+    id.className = "card-id";
+    id.textContent = imageId;
+    body.appendChild(id);
+
+    const tags = document.createElement("div");
+    tags.className = "tags";
+    facetHeaders().forEach(h => {
+      splitValues(row[h] || "").forEach(v => {
+        const tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = v;
+        tags.appendChild(tag);
+      });
+    });
+    body.appendChild(tags);
+
+    card.appendChild(img);
+    card.appendChild(body);
+    grid.appendChild(card);
+  });
+
+  $("resultCount").textContent =
+    `${results.length} object${results.length === 1 ? "" : "s"}`;
+  $("empty").hidden = results.length !== 0;
+}
+
+function render() {
+  renderFacets();
+  renderActive();
+  renderCards();
+}
+
+render();
+</script>
+</body>
+</html>

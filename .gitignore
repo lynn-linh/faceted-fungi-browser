@@ -1,0 +1,11 @@
+# Publish only what the web app needs; everything else in this folder stays local.
+/*
+!/.gitignore
+!/README.md
+!/.streamlit/
+!/browser/
+!/images/
+
+.DS_Store
+__pycache__/
+*.pyc
