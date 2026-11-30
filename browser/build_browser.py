@@ -16,15 +16,18 @@ FACETS = {
     "habitat/setting": "Habitat / setting",
     "edibility": "Edibility",
     "life stage": "Life stage",
-    "artistic v scientific": "Artistic v scientific",
+    "art v science": "Artistic v scientific",  # shown in the app as "For art or science"
 }
 
-# Optional parent groupings for the Habitat / setting facet (edit freely).
-HABITAT_GROUPS = {
-    "Wildland": ["Oak woodland", "Redwood forest", "Mixed evergreen forest", "Chaparral"],
-    "Built environment": ["Urban", "Residential", "Campus"],
-    "Indoors (after harvest)": ["Kitchen", "Fungus fair"],
-}
+# Species identifications (from HW2). Photos without one get this value, so
+# the facet shows how much of the collection is identified at all.
+SPECIES_COL = "species"
+UNIDENTIFIED = "Not identified"
+
+# Optional parent groupings for the Habitat / setting facet. Left empty so the
+# sidebar shows the habitat values as one flat list, as labeled. To group them,
+# add e.g. "Wildland": ["Oak woodland", "Redwood forest"].
+HABITAT_GROUPS = {}
 
 def clean(v):
     v = "" if v is None else str(v).strip()
@@ -41,7 +44,8 @@ caps = {r["filename"]: r["text"] for r in csv.DictReader(open(os.path.join(ROOT,
 items = {r["photo_id"]: r for r in csv.DictReader(open(os.path.join(ROOT, "items.csv")))}
 images = set(os.listdir(os.path.join(ROOT, "images")))
 
-out_cols = ["image", "title"] + [f"facet: {v}" for v in FACETS.values()] + ["facet: Year", "facet: Source", "date", "caption", "notes"]
+out_cols = (["image", "title"] + [f"facet: {v}" for v in FACETS.values()]
+            + ["facet: Species", "facet: Year", "facet: Source", "date", "caption", "notes", "species"])
 out = []
 for r in labels:
     img = r["image_file"]
@@ -54,6 +58,9 @@ for r in labels:
     for col, label in FACETS.items():
         row[f"facet: {label}"] = clean(r.get(col))
     date = str(r.get("capture_date") or "")[:10]
+    species = " ".join(str(r.get(SPECIES_COL) or "").split())  # tidy stray spaces
+    row["species"] = species
+    row["facet: Species"] = species or UNIDENTIFIED
     row["date"] = date
     row["facet: Year"] = date[:4] if date[:4].isdigit() else "Unknown"
     row["facet: Source"] = clean(items[r["photo_id"]]["source_type"])
@@ -69,9 +76,20 @@ with open(os.path.join(HERE, "tags_hierarchy.tsv"), "w") as f:
             if k in present:
                 f.write(f"Habitat / setting: {parent} > {k}\n")
 
+    # Group species under their genus (first word) when the genus has 2+ names,
+    # e.g. "Mycena > Mycena acicula" and "Mycena > Mycena sp.".
+    by_genus = {}
+    for sp in sorted({row["species"] for row in out if row["species"]}):
+        by_genus.setdefault(sp.split()[0], []).append(sp)
+    for genus, names in by_genus.items():
+        if len(names) < 2:  # a genus with one name stays flat
+            continue
+        for sp in names:
+            f.write(f"Species: {genus} > {sp}\n")
+
 print(f"wrote {len(out)} rows to browser/browser.tsv")
-for label in list(FACETS.values()) + ["Year", "Source"]:
+for label in list(FACETS.values()) + ["Species", "Year", "Source"]:
     vals = sorted({row[f'facet: {label}'] for row in out})
     print(f"  {label}: {vals}")
 ungrouped = present - {k for ks in HABITAT_GROUPS.values() for k in ks}
-if ungrouped: print("  habitat values left top-level:", sorted(ungrouped))
+if HABITAT_GROUPS and ungrouped: print("  habitat values left top-level:", sorted(ungrouped))

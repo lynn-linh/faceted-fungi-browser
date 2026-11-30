@@ -1,9 +1,18 @@
-[theme]
+# With both [theme.light] and [theme.dark] set, the app follows the viewer's
+# system setting, and they can switch in the ⋮ menu > Settings.
+[theme.light]
 base = "light"
 primaryColor = "#8B5A2B"
 backgroundColor = "#FBF8F3"
 secondaryBackgroundColor = "#F1EAE0"
 textColor = "#2E2A24"
+
+[theme.dark]
+base = "dark"
+primaryColor = "#C9894F"
+backgroundColor = "#1B1814"
+secondaryBackgroundColor = "#2A251F"
+textColor = "#ECE4D8"
 
 [browser]
 gatherUsageStats = false
