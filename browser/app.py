@@ -1,4 +1,4 @@
-"""Mushroom Photo Browser: a faceted browser with integrated search, in Streamlit.
+"""MycoBrowser: a faceted browser with integrated search, in Streamlit.
 
 Run it from the Final Project folder (the repo root, where .streamlit/config.toml
 holds the theme; Streamlit Community Cloud runs it from there too):
@@ -37,24 +37,43 @@ VALUE_ORDER = {
     "Photographic purpose": ["Placing the mushroom", "Examining the specimen", "Watching change over time"],
     "Life stage": ["Young", "Prime", "Mature"],
     "For art or science": ["Art", "Science"],
+    "Season": ["Spring", "Summer", "Fall", "Winter", "Unknown"],
     # wild habitats first, then built / indoor settings (values not listed go last)
     "Habitat / setting": ["Oak woodland", "Redwood forest", "Mixed evergreen forest", "Chaparral",
                           "Urban", "Residential", "Kitchen", "Campus", "Fungus fair", "Mixed"],
 }
 # Facet names as shown in the app (browser.tsv keeps the original column names).
 FACET_LABELS = {"Photo purpose": "Photographic purpose", "Artistic v scientific": "For art or science"}
-# Small note shown at the top of a facet's sidebar panel.
+# Small note shown at the top of a facet's filter menu.
 FACET_NOTES = {"Photographic purpose": "202 assignment labeling (HW 2–4)"}
-# Facets listed at the bottom of the sidebar (others keep browser.tsv's order).
-SIDEBAR_LAST = ["Photographic purpose"]
-# Facets left out of the photo details dialog (Year repeats "Taken").
-DETAIL_HIDE = {"Year", "Source"}
-# Facets shown as colored badges on each card.
+# Facets that don't get a filter menu (they still appear in details / Overview).
+FILTER_HIDE = {"Source", "Photographic purpose"}
+# Overview of results: charts left out, and the chart order (others follow).
+OVERVIEW_HIDE = {"Species", "Source"}
+OVERVIEW_FIRST = ["Photographic purpose", "Habitat / setting", "Edibility", "Life stage",
+                  "For art or science", "Season", "Year"]
+# Season from the month a photo was taken, with a Material Symbols line icon.
+# Northern-hemisphere meteorological seasons (Dec–Feb is winter); nearly all
+# the photos are from the Pacific Northwest. Photos with no date are "Unknown".
+SEASONS = {12: "Winter", 1: "Winter", 2: "Winter", 3: "Spring", 4: "Spring", 5: "Spring",
+           6: "Summer", 7: "Summer", 8: "Summer", 9: "Fall", 10: "Fall", 11: "Fall"}
+SEASON_ICONS = {"Winter": "ac_unit", "Spring": "local_florist", "Summer": "sunny", "Fall": "eco"}
+
+
+def season_of(date):
+    try:
+        return SEASONS[int(date[5:7])]
+    except (ValueError, KeyError, TypeError):
+        return "Unknown"
+
+# Facets shown as colored badges on each card. ACTIVE_BADGES join them only
+# while that facet is being filtered on (e.g. tick "Edible" and every card
+# shows its edibility).
 BADGES = {"Life stage": "green", "Habitat / setting": "blue"}
-OPEN_BY_DEFAULT = 3  # how many facet panels start expanded
+ACTIVE_BADGES = {"Edibility": "orange", "For art or science": "purple", "Season": "teal"}
 COLS = 4             # cards per row
 
-st.set_page_config(page_title="Mushroom Photo Browser",
+st.set_page_config(page_title="MycoBrowser",
                    page_icon=str(FAVICON) if FAVICON.exists() else "🍄", layout="wide")
 
 # Fonts: IBM Plex Mono for the page title and photo titles, Chivo for
@@ -113,11 +132,15 @@ PALETTES = {
     "light": {"--accent": "#8B5A2B", "--text": "#2E2A24", "--muted": "#7A736A", "--faint": "#9A9188",
               "--b-orange-bg": "#FBE6D4", "--b-orange-fg": "#A4501A",
               "--b-green-bg": "#E2EFDC", "--b-green-fg": "#3B6B2E",
-              "--b-blue-bg": "#E0E9F4", "--b-blue-fg": "#2D5986", "--logo-filter": "none"},
+              "--b-blue-bg": "#E0E9F4", "--b-blue-fg": "#2D5986",
+              "--b-purple-bg": "#ECE6F5", "--b-purple-fg": "#5B3F8C",
+              "--b-teal-bg": "#DDEFEC", "--b-teal-fg": "#1F6159", "--logo-filter": "none"},
     "dark": {"--accent": "#C9894F", "--text": "#ECE4D8", "--muted": "#B0A699", "--faint": "#8E8579",
              "--b-orange-bg": "#45301E", "--b-orange-fg": "#F2B680",
              "--b-green-bg": "#2B3A26", "--b-green-fg": "#AED69F",
              "--b-blue-bg": "#24324A", "--b-blue-fg": "#AEC8EA",
+             "--b-purple-bg": "#352B47", "--b-purple-fg": "#CDB8F0",
+             "--b-teal-bg": "#1F3A37", "--b-teal-fg": "#9FDCD2",
              "--logo-filter": "brightness(1.9) saturate(0.8)"},
 }
 _theme = getattr(getattr(st.context, "theme", None), "type", None)
@@ -137,18 +160,23 @@ st.markdown("<style>:root { " + _vars(PALETTE) + " } "
 # card's text to see the full caption).
 st.markdown("""
 <style>
-.card-text { margin: 0.4rem 0 0.6rem; }
+/* Even ~10px gaps on cards: photo → title → pills → caption. The negative
+   top margin offsets Streamlit's 1rem gap between the photo and the text. */
+.card-text { margin: -0.35rem 0 0.6rem; }
 .mono { font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace !important; }
 .card-title, .card-title * { font-family: 'IBM Plex Serif', Georgia, serif !important; font-style: italic;
               font-weight: 400 !important; font-size: 1rem; letter-spacing: 0; white-space: nowrap; overflow: hidden;
               text-overflow: ellipsis; line-height: 1.5; }
-.card-badges { height: 3.6rem; overflow: hidden; margin: 0.3rem 0;
+.card-badges { min-height: 1.5rem; margin: 0.6rem 0 0.6rem;
                display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0.3rem; }
 .card-badges span { font-size: 0.78rem; line-height: 1.4; padding: 0.1rem 0.5rem;
                     border-radius: 0.5rem; white-space: nowrap; }
 .b-orange { background: var(--b-orange-bg); color: var(--b-orange-fg); }
 .b-green  { background: var(--b-green-bg); color: var(--b-green-fg); }
 .b-blue   { background: var(--b-blue-bg); color: var(--b-blue-fg); }
+.b-purple { background: var(--b-purple-bg); color: var(--b-purple-fg); }
+.b-teal   { background: var(--b-teal-bg); color: var(--b-teal-fg); }
+.card-badges .msym { font-size: 1.05em; vertical-align: -0.15em; margin-right: 0.15rem; }
 .card-cap { font-size: 0.875rem; color: var(--muted); line-height: 1.4;
             height: 2.8em; overflow: hidden; display: -webkit-box;
             -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -165,18 +193,71 @@ body .sp, .card-title .sp, .detail-title .sp,
 /* "sp.", "var." etc. stay upright, in the same serif */
 body .sp .sp-rank, .card-title .sp .sp-rank, .detail-title .sp .sp-rank {
     font-family: 'IBM Plex Serif', Georgia, serif !important; font-style: normal; }
-/* Intro under the page title: corpus facts plus a mini card that labels
-   each part of a photo card, drawn with the cards' own styles. */
-.intro { font-size: 0.9rem; color: var(--muted); line-height: 1.6; margin: 0.3rem 0 1rem; }
-.intro b { color: var(--text); font-weight: 600; }
-.intro a { color: inherit; }
-.legend { display: inline-block; margin: 0.35rem 0 0.45rem; padding: 0.6rem 0.9rem;
-          border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent); border-radius: 0.6rem; }
-.legend .card-title { white-space: normal; color: var(--text); }
-.legend .card-badges { height: auto; margin: 0.25rem 0; }
-.legend .card-cap { height: auto; display: block; }
-.detail-body { padding-left: 1.1rem; }
-.detail-body p { margin: 0 0 0.55rem; }
+/* Welcome guide (dialog): corpus facts, then a miniature photo card whose
+   parts line up with numbered notes. Each card part and its note share a
+   grid row; .mini-frame spans the rows and draws the card's border. */
+.guide-facts { font-size: 0.92rem; color: var(--muted); line-height: 1.7; margin-bottom: 1rem; }
+.guide-facts b { color: var(--text); font-weight: 600; }
+.guide-facts a { color: inherit; }
+.guide { display: grid; grid-template-columns: 215px 1fr; column-gap: 1.25rem; align-items: center; }
+.mini-frame { grid-column: 1; grid-row: 1 / 5; align-self: stretch; border-radius: 0.6rem;
+              border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent); }
+.mini-part { grid-column: 1; padding: 0 0.7rem; }
+.mini-part.photo { padding-top: 0.7rem; }
+.mini-part.photo img { width: 100%; aspect-ratio: 1; border-radius: 0.5rem; display: block; }
+.mini-part.cap { padding-bottom: 0.7rem; }
+.mini-part .card-title { color: var(--text); margin-top: 0.35rem; }
+.mini-part .card-badges { margin: 0.2rem 0 0.3rem; }
+.guide-note { grid-column: 2; font-size: 0.9rem; color: var(--muted); line-height: 1.45;
+              display: flex; gap: 0.55rem; align-items: baseline; }
+.guide-note b { color: var(--text); font-weight: 600; }
+.guide-num { flex: none; width: 1.3rem; height: 1.3rem; border-radius: 50%; display: inline-grid;
+             place-items: center; font-size: 0.72rem; font-weight: 600; color: var(--accent);
+             border: 1px solid var(--accent); }
+.guide-tips { font-size: 0.9rem; color: var(--muted); line-height: 1.6; margin-top: 1.1rem; }
+.guide-tips b { color: var(--text); font-weight: 600; }
+.site-footer { margin-top: 2.5rem; padding-top: 1rem; text-align: center; font-size: 0.82rem; color: var(--muted);
+               border-top: 1px solid color-mix(in srgb, var(--muted) 22%, transparent); }
+.site-footer a { color: inherit; }
+.st-key-guide_btn button { min-height: 0; }
+/* Sidebar "Clear all": a quiet underlined text link, not a button */
+.st-key-clear_all_link button { min-height: 0; padding: 0; }
+.st-key-clear_all_link button p { text-decoration: underline; text-underline-offset: 3px;
+                                  font-size: 0.85rem; color: var(--muted); }
+.st-key-clear_all_link button:hover p { color: var(--text); }
+/* Photo details: hide the pop-up's own title visually (kept for screen
+   readers); the name is shown large above the table, aligned with it. */
+[data-testid="stDialog"]:has(.detail-body) h2 {
+    position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.detail-name, .detail-name * { font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace !important;
+    font-size: 2rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; color: var(--text);
+    margin: 0 0 0.5rem; }
+.detail-name .sp, .detail-name .sp * { font-family: 'IBM Plex Serif', Georgia, serif !important;
+    font-style: italic; font-weight: 400; letter-spacing: 0; }
+/* Photo details: fields in a two-column table */
+.detail-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.detail-table th, .detail-table td { text-align: left; vertical-align: top; padding: 0.45rem 0.5rem 0.45rem 0;
+    border: none; border-bottom: 1px solid color-mix(in srgb, var(--muted) 22%, transparent); }
+.detail-table th { width: 38%; font-weight: 600; color: var(--muted); font-size: 0.84rem; }
+.detail-table td { color: var(--text); }
+.detail-table tr:last-child th, .detail-table tr:last-child td { border-bottom: none; }
+/* season sits on the same text baseline as the date */
+.season { margin-left: 0.6rem; color: var(--muted); white-space: nowrap; }
+.season .msym { vertical-align: -0.18em; margin-right: 0.2rem; }
+/* ⓘ hover notes in the details table */
+.tip { position: relative; display: inline-block; margin-left: 0.3rem; color: var(--faint); cursor: help;
+       outline: none; }
+.tip .msym { font-size: 1rem; vertical-align: -0.2em; }
+.tip:hover, .tip:focus-visible { color: var(--accent); }
+.tip::after { content: attr(aria-label); position: absolute; left: -0.4rem; bottom: calc(100% + 6px);
+    z-index: 10; width: max-content; max-width: 14rem; padding: 0.4rem 0.6rem; border-radius: 0.4rem;
+    background: var(--text); color: var(--bg-tip, #FBF8F3); font-size: 0.78rem; font-weight: 400;
+    line-height: 1.35; white-space: normal; text-align: left; pointer-events: none;
+    opacity: 0; transform: translateY(2px); transition: opacity 0.12s, transform 0.12s; }
+:root[data-myco-theme="dark"] .tip::after { color: #1B1814; }
+.tip:hover::after, .tip:focus-visible::after { opacity: 1; transform: none; }
+.msym { font-family: 'Material Symbols Rounded' !important; font-size: 1.1em; line-height: 1;
+        font-weight: 300; font-style: normal; font-feature-settings: 'liga'; }
 .detail-id, .detail-id * { font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace !important;
              font-size: 0.8rem; color: var(--muted); margin: -0.35rem 0 0.9rem; }
 .card-title.untitled { color: var(--faint); font-style: italic; }
@@ -193,8 +274,6 @@ body .sp .sp-rank, .card-title .sp .sp-rank, .detail-title .sp .sp-rank {
     background: transparent !important; border: none !important; color: transparent !important;
     box-shadow: none !important; cursor: zoom-in; padding: 0 !important; }
 [class*="st-key-open_"] button:focus-visible { outline: 3px solid var(--accent) !important; outline-offset: 2px; }
-.detail-title, .detail-title * { font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace !important;
-                font-weight: 600; font-size: 1.45rem; margin: 0 0 0.6rem; line-height: 1.3; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -232,6 +311,12 @@ def load(version):
     # browser.tsv / tags_hierarchy.tsv invalidates the cache on the next rerun.
     df = pd.read_csv(TSV, sep="\t", dtype=str).fillna("")
     df = df.rename(columns={f"facet: {old}": f"facet: {new}" for old, new in FACET_LABELS.items()})
+    # Season isn't labeled by hand: it comes from each photo's date. It goes
+    # right after Year in the filter row.
+    if "date" in df.columns and "facet: Season" not in df.columns:
+        cols = list(df.columns)
+        at = cols.index("facet: Year") + 1 if "facet: Year" in cols else len(cols)
+        df.insert(at, "facet: Season", df["date"].map(season_of))
     facets = [c[len("facet: "):] for c in df.columns if c.startswith("facet: ")]
     vals = pd.DataFrame({
         f: df[f"facet: {f}"].map(lambda s: [v.strip() for v in s.split("|") if v.strip()])
@@ -417,11 +502,27 @@ def facet_box(label, key, count, **kw):
     st.checkbox(label, value=is_on(key), key=wk, on_change=sync, args=(key, wk), **kw)
 
 
+DEFAULT_SORT = "Oldest first"
+
+
+def on_search():
+    """Searching switches the sort to Best match; clearing the search goes back
+    to the default (only if the sort is still Best match, so a sort the viewer
+    picked on purpose is kept)."""
+    if tokenize(st.session_state.get("q", "")):
+        st.session_state.sort = "Best match"
+    elif st.session_state.get("sort") == "Best match":
+        st.session_state.sort = DEFAULT_SORT
+
+
 def clear_all():
     for k in list(st.session_state.sel):
         st.session_state.sel[k] = False
         _reset_widgets(k)
     st.session_state.q = ""
+    on_search()
+    for wk in [w for w in st.session_state if isinstance(w, str) and w.startswith("facet_q_")]:
+        st.session_state[wk] = ""
 
 
 def unset(key):
@@ -431,6 +532,7 @@ def unset(key):
 
 def clear_query():
     st.session_state.q = ""
+    on_search()
 
 
 def go(delta):
@@ -462,42 +564,70 @@ def counts_for(f):
     return Counter(v for L in VALS[f][base] for v in L)
 
 
-# ---------------------------------------------------------------- sidebar
-with st.sidebar:
-    st.markdown("### Filter by facet")
-    st.button("Clear all", on_click=clear_all, **stretch(st.button))
-    sidebar_facets = ([f for f in FACETS if f not in SIDEBAR_LAST]
-                      + [f for f in SIDEBAR_LAST if f in FACETS])
-    for idx, f in enumerate(sidebar_facets):
-        c = counts_for(f)
-        with st.expander(f, expanded=idx < OPEN_BY_DEFAULT):
-            if f in FACET_NOTES:
-                st.caption(FACET_NOTES[f])
+# ---------------------------------------------------------------- filter row
+# One dropdown (popover) per facet, in a row above the search bar. Each opens
+# over the page, so nothing below shifts. Long lists get their own search box
+# and scroll inside a fixed-height panel.
+LONG_LIST = 12  # facets with more values than this get a search box
 
-            def box(v, f=f, c=c):
-                n = c.get(v, 0)
-                k = vkey(f, v)
-                label = species_html(v, md=True) if f == "Species" else v
-                facet_box(f"{label} ({n})", k, n, disabled=n == 0 and not is_on(k))
 
-            grouped = set()
-            for parent, kids in HIERARCHY.get(f, {}).items():
-                kids = [k for k in kids if k in ALL_VALUES[f]]
-                if not kids:
-                    continue
-                grouped |= set(kids)
-                total = sum(c.get(k, 0) for k in kids)
+def facet_menu(idx, f):
+    c = counts_for(f)
+    n_on = (sum(is_on(vkey(f, v)) for v in ALL_VALUES[f])
+            + sum(is_on(pkey(f, p)) for p in HIERARCHY.get(f, {})))
+    with st.popover(f"{f} · {n_on}" if n_on else f, key=f"facet_pop_{idx}"):
+        if f in FACET_NOTES:
+            st.caption(FACET_NOTES[f])
+        n_values = len(ALL_VALUES[f])
+        fq = ""
+        if n_values > LONG_LIST:
+            fq = (st.text_input(f"Search {f}", key=f"facet_q_{idx}", placeholder=f"Search {f.lower()}",
+                                icon=":material/search:", label_visibility="collapsed",
+                                live=True) or "").strip().lower()
+
+        def keep(v, parent=None):
+            return not fq or fq in v.lower() or (parent is not None and fq in parent.lower())
+
+        groups = {p: [k for k in kids if k in ALL_VALUES[f] and keep(k, p)]
+                  for p, kids in HIERARCHY.get(f, {}).items()}
+        groups = {p: kids for p, kids in groups.items() if kids}
+        in_groups = {k for kids in HIERARCHY.get(f, {}).values() for k in kids}
+        loose = [v for v in ALL_VALUES[f] if v not in in_groups and keep(v)]
+
+        def box(v):
+            n = c.get(v, 0)
+            k = vkey(f, v)
+            label = species_html(v, md=True) if f == "Species" else v
+            if f == "Season" and v in SEASON_ICONS:
+                label = f":material/{SEASON_ICONS[v]}: {v}"   # same line icons as in the details
+            facet_box(f"{label} ({n})", k, n, disabled=n == 0 and not is_on(k))
+
+        body = st.container(height=320) if n_values > LONG_LIST else st.container()
+        with body:
+            if not groups and not loose:
+                st.caption(f'Nothing matches "{fq}".')
+            for parent, kids in groups.items():
+                all_kids = [k for k in HIERARCHY[f][parent] if k in ALL_VALUES[f]]
+                total = sum(c.get(k, 0) for k in all_kids)
                 facet_box(f"**{parent}** ({total})", pkey(f, parent), total,
-                            help=f"Select every value under {parent}")
+                          help=f"Select every value under {parent}")
                 for k in ordered(f, kids, c):
                     _, inner = st.columns([0.08, 0.92])
                     with inner:
                         box(k)
-            for v in ordered(f, [v for v in ALL_VALUES[f] if v not in grouped], c):
+            for v in ordered(f, loose, c):
                 box(v)
-    st.divider()
-    st.toggle("Search my notes and species IDs too", key="use_notes", value=True,
-              help="Off = search only the BLIP captions (what HW4's BM25 indexed).")
+
+
+def filter_row():
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        st.markdown("**Filter by facet**", width="content")
+        st.button("Clear all", on_click=clear_all, type="tertiary", key="clear_all_link")
+    menu_facets = [f for f in FACETS if f not in FILTER_HIDE]
+    with st.container(horizontal=True, gap="small"):
+        for idx, f in enumerate(menu_facets):
+            facet_menu(idx, f)
+
 
 # ---------------------------------------------------------------- header
 # Visitors switch light/dark in Streamlit's own ⋮ menu. This script tags
@@ -522,34 +652,120 @@ THEME_SCRIPT = """
 })();
 </script>
 """
-logo_html = (f'<img src="data:image/png;base64,{base64.b64encode(LOGO.read_bytes()).decode()}" alt="">'
-             if LOGO.exists() else "")
-st.html(f'<div class="app-header">{logo_html}<h1>Mushroom Photo Browser</h1></div>{THEME_SCRIPT}',
-        unsafe_allow_javascript=True)
+
+
+# ---------------------------------------------------------------- welcome guide
+@st.cache_data(show_spinner=False)
+def placeholder_mushroom(size=360):
+    """An anonymous mushroom for the guide's sample card (PNG bytes): a white,
+    hand-drawn marker outline on deep brown, after a pen sketch."""
+    import random
+    from PIL import ImageDraw, ImageFilter
+    k = 3                      # draw 3x larger, then shrink, for smooth strokes
+    s = size * k
+    rng = random.Random(7)     # fixed seed: the same "hand" every time
+
+    def curve(*pts, n=300):
+        """Points along a Bezier through control points pts (0-1 coords). The
+        inner control points are nudged a little so the line looks hand-drawn."""
+        pts = [pts[0]] + [(x + rng.uniform(-.02, .02), y + rng.uniform(-.02, .02))
+                          for x, y in pts[1:-1]] + [pts[-1]]
+        out = []
+        for t in (j / n for j in range(n + 1)):
+            p = list(pts)
+            while len(p) > 1:
+                p = [((1 - t) * a[0] + t * b[0], (1 - t) * a[1] + t * b[1]) for a, b in zip(p, p[1:])]
+            out.append((p[0][0] * s, p[0][1] * s))
+        return out
+
+    strokes = [
+        curve((.21, .52), (.30, .14), (.70, .10), (.79, .50)),   # cap dome
+        curve((.79, .50), (.62, .58), (.36, .56), (.21, .52)),   # cap underside
+        curve((.40, .44), (.39, .70), (.38, .86), (.47, .86)),   # stem, left side and base
+        curve((.47, .86), (.56, .86), (.56, .70), (.55, .55)),   # stem, right side
+    ]
+    im = Image.new("RGBA", (s, s), "#46301F")
+    w = int(s * .052)
+    # Two passes, each on its own layer: a faint offset stroke, then the main
+    # one on top. Overlapping passes give the uneven edge of a felt marker.
+    for opacity, dx, dy in [(0.45, s * .007, -s * .005), (1.0, 0, 0)]:
+        layer = Image.new("L", (s, s), 0)
+        d = ImageDraw.Draw(layer)
+        for pts in strokes:   # a dense row of round dabs, like a marker tip
+            for x, y in pts:
+                x, y = x + dx, y + dy
+                d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=255)
+        mask = layer.filter(ImageFilter.GaussianBlur(k * .6)).point(lambda v: int(v * opacity))
+        ink = Image.new("RGBA", (s, s), (248, 243, 235, 255))
+        ink.putalpha(mask)
+        im.alpha_composite(ink)
+    im = im.convert("RGB").resize((size, size), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
 _years = sorted(y for y in df["facet: Year"] if y.isdigit()) if "Year" in FACETS else []
 _timeline = f"{_years[0]}–{_years[-1]}" if _years else "—"
-_legend_badges = "".join(f'<span class="b-{color}">{html.escape(f)}</span>'
-                         for f, color in BADGES.items() if f in FACETS)
-st.markdown(
-    f'<div class="intro">'
-    f'<div><b>Corpus:</b> {len(df)} photos taken by '
-    f'<a href="https://lynn-linh.github.io/" target="_blank">@lynn-linh</a></div>'
-    f'<div><b>Timeline:</b> {_timeline}</div>'
-    f'<div><b>How to read each photo card:</b></div>'
-    f'<div class="legend">'
-    f'<div class="card-title">Species name or best guess</div>'
-    f'<div class="card-badges">{_legend_badges}</div>'
-    f'<div class="card-cap">Caption written automatically by BLIP, an AI image-captioning model</div>'
-    f'</div>'
-    f'<div>Click a photo for full details.</div>'
-    f'</div>', unsafe_allow_html=True)
+
+
+@dialog("How to use the browser", width="medium")
+def guide():
+    badges = "".join(f'<span class="b-{color}">{html.escape(f)}</span>'
+                     for f, color in BADGES.items() if f in FACETS)
+    photo = base64.b64encode(placeholder_mushroom()).decode()
+    notes = [
+        ("Photo", "click to view details"),
+        ("Title", "species name, or my best guess"),
+        ("Facet labels", ""),
+        ("Caption", "generated by the BLIP model"),
+    ]
+    note_html = "".join(
+        f'<div class="guide-note" style="grid-row:{n}"><span class="guide-num">{n}</span>'
+        f'<span><b>{t}</b>{": " + d if d else ""}</span></div>' for n, (t, d) in enumerate(notes, 1))
+    st.markdown(
+        f'<div class="guide-facts"><b>Corpus:</b> {len(df)} photos taken by '
+        f'<a href="https://lynn-linh.github.io/" target="_blank">@lynn-linh</a><br>'
+        f'<b>Timeline:</b> {_timeline}</div>'
+        f'<div class="guide">'
+        f'<div class="mini-frame"></div>'
+        f'<div class="mini-part photo" style="grid-row:1">'
+        f'<img src="data:image/png;base64,{photo}" alt="Sample photo"></div>'
+        f'<div class="mini-part" style="grid-row:2"><div class="card-title">Species name</div></div>'
+        f'<div class="mini-part" style="grid-row:3"><div class="card-badges">{badges}</div></div>'
+        f'<div class="mini-part cap" style="grid-row:4"><div class="card-cap">a mushroom growing '
+        f'in the ground</div></div>'
+        f'{note_html}</div>'
+        f'<div class="guide-tips"><b>Filter</b> with the menus above the search bar, and '
+        f'<b>search</b> to rank photos by their captions and my notes.</div>',
+        unsafe_allow_html=True)
+    if st.button("Start browsing", type="primary", key="close_guide"):
+        st.rerun()
+
+
+logo_html = (f'<img src="data:image/png;base64,{base64.b64encode(LOGO.read_bytes()).decode()}" alt="">'
+             if LOGO.exists() else "")
+st.html(f'<div class="app-header">{logo_html}<h1>MycoBrowser</h1></div>{THEME_SCRIPT}',
+        unsafe_allow_javascript=True)
+open_guide = st.button("How to use", icon=":material/help:", type="tertiary", key="guide_btn")
+# Show the guide once when someone first opens the app, and whenever they ask.
+if open_guide or not st.session_state.get("guide_seen"):
+    st.session_state.guide_seen = True
+    guide()
+
+filter_row()
 
 top = st.columns([6, 2, 1.2])
 top[0].text_input("Search", key="q", placeholder='Search, e.g. "mushroom on a log" or "oysters"',
-                  label_visibility="collapsed")
+                  label_visibility="collapsed", on_change=on_search)
+# Default view: oldest photos first, 48 per page. The sort lives in
+# session_state["sort"] so on_search can switch it to Best match.
+st.session_state.setdefault("sort", DEFAULT_SORT)
 sort = top[1].selectbox("Sort", ["Best match", "Photo ID", "Newest first", "Oldest first"],
-                        label_visibility="collapsed")
-per_page = top[2].selectbox("Per page", [24, 48, 96], label_visibility="collapsed")
+                        key="sort", label_visibility="collapsed")
+per_page = top[2].selectbox("Per page", [24, 48, 96], index=1, label_visibility="collapsed")
+st.toggle("Search my notes and species IDs too", key="use_notes", value=True,
+          help="Off = search only the BLIP captions (what HW4's BM25 indexed).")
 
 # active-filter chips (click to remove)
 chips = [(f"{f}: {v}", vkey(f, v)) for f in FACETS for v in ALL_VALUES[f] if is_on(vkey(f, v))]
@@ -560,7 +776,6 @@ if chips or tokenize(query):
     if tokenize(query):
         items.append((f'✕ "{query}"', clear_query, (), "chip::q"))
     items += [(f"✕ {label}", unset, (k,), f"chip::{k}") for label, k in chips]
-    items.append(("Clear all", clear_all, (), "chip::all"))
     if HAS_HORIZONTAL:
         slots = [st.container(horizontal=True)] * len(items)
     else:  # older Streamlit: lay the chips out in columns
@@ -588,32 +803,93 @@ st.session_state.page = min(st.session_state.page, n_pages - 1)
 
 
 # ---------------------------------------------------------------- detail view
-@dialog("Photo details", width="large")
-def detail(i):
+def nice_date(date):
+    """2022-01-04 -> 4 Jan 2022 (anything unparseable is shown as-is)."""
+    try:
+        d = pd.Timestamp(date[:10])
+    except (ValueError, TypeError):
+        return date
+    if pd.isna(d):
+        return date
+    return f"{d.day} {d:%b} {d.year}"
+
+
+def taken_html(date):
+    shown = html.escape(nice_date(date))
+    season = season_of(date)
+    if season == "Unknown":
+        return shown
+    return (f'{shown}<span class="season"><span class="material-symbols-rounded msym" '
+            f'aria-hidden="true">{SEASON_ICONS[season]}</span>{season}</span>')
+
+
+# Hover (or tab to) the ⓘ next to these rows in the details table.
+DETAIL_TIPS = {
+    "Species": "My ID from the photo; sometimes a best guess.",
+    "Life stage": "How developed the mushroom is: young, prime, or mature.",
+    "Habitat / setting": "Where the photo was actually taken (in situ), e.g., kitchen or campus.",
+    "Edibility": "For reference only. Not foraging advice.",
+    "For art or science": "Captured for artistic purposes, or to document identifying features.",
+    "BLIP caption": "Written automatically by the BLIP image-captioning model.",
+    "Notes": "My own notes from labeling.",
+}
+
+
+def detail_body(i):
     r = df.loc[i]
     left, right = st.columns([3, 2])
     left.image(full(r.image), **stretch(st.image))
-    with right:
-        st.markdown(f'<div class="detail-title">{name_html(r) or "Unidentified"}</div>',
-                    unsafe_allow_html=True)
-        body = [f'<div class="detail-id">Photo ID: {html.escape(photo_id(r))}</div>']
+    rows = []
 
-        def field(label, value_html):
-            body.append(f"<p><b>{html.escape(label)}:</b> {value_html}</p>")
+    def field(label, value_html):
+        tip = DETAIL_TIPS.get(label)
+        info = (f'<span class="tip" tabindex="0" role="img" aria-label="{html.escape(tip)}">'
+                f'<span class="material-symbols-rounded msym" aria-hidden="true">info</span></span>'
+                if tip else "")
+        rows.append(f"<tr><th>{html.escape(label)}{info}</th><td>{value_html}</td></tr>")
 
-        for f in FACETS:
-            if f in DETAIL_HIDE:
-                continue
-            v = r[f"facet: {f}"]
-            field(f, (species_html(v) if f == "Species" else html.escape(v)) if v else "—")
-        if r.date:
-            field("Taken", html.escape(r.date))
-        field("BLIP caption", f"<i>{highlight_html(r.caption, query)}</i>")
-        if r.notes:
-            field("My notes", highlight_html(r.notes, query))
-        if tokenize(query):
-            field("BM25 score", f"{scores[i]:.2f}")
-        st.markdown(f'<div class="detail-body">{"".join(body)}</div>', unsafe_allow_html=True)
+    def facet(f):
+        v = r[f"facet: {f}"] if f in FACETS else ""
+        field(f, (species_html(v) if f == "Species" else html.escape(v)) if v else "—")
+
+    facet("Species")
+    if r.date:
+        field("Date", taken_html(r.date))
+    for f in ["Life stage", "Habitat / setting", "Edibility", "For art or science"]:
+        facet(f)
+    field("BLIP caption", f"<i>{highlight_html(r.caption, query)}</i>")
+    if r.notes:
+        field("Notes", highlight_html(r.notes, query))
+    if tokenize(query):
+        field("BM25 score", f"{scores[i]:.2f}")
+    right.markdown(f'<div class="detail-body"><div class="detail-name">{name_html(r) or "Unidentified"}</div>'
+                   f'<div class="detail-id">Photo ID: {html.escape(photo_id(r))}</div>'
+                   f'<table class="detail-table">{"".join(rows)}</table></div>',
+                   unsafe_allow_html=True)
+
+
+def detail(i):
+    """Open a photo's details. Streamlit needs a pop-up title, so it's the
+    photo's name; CSS hides it visually (screen readers still get it) and the
+    name shows large above the table instead, lined up with it."""
+    r = df.loc[i]
+    name = display_name(r)
+    title = (name if r.notes else species_html(name, md=True)) if name else "Unidentified"
+    dialog(title, width="large")(detail_body)(i)
+
+
+# ---------------------------------------------------------------- card pills
+# Always Life stage and Habitat; plus Edibility / For art or science / Season
+# for any of those that has a filter ticked right now.
+card_badges = {f: c for f, c in BADGES.items() if f in FACETS}
+card_badges.update({f: c for f, c in ACTIVE_BADGES.items() if f in FACETS and SEL[f]})
+
+
+def badge_text(f, v):
+    text = html.escape(v)
+    if f == "Season" and v in SEASON_ICONS:
+        return f'<span class="material-symbols-rounded msym" aria-hidden="true">{SEASON_ICONS[v]}</span>{text}'
+    return text
 
 
 # ---------------------------------------------------------------- tabs
@@ -637,8 +913,8 @@ with browse:
                         detail(i)
                     st.image(thumb(r.image), **stretch(st.image))
                 badges = "".join(
-                    f'<span class="b-{color}">{html.escape(r[f"facet: {f}"])}</span>'
-                    for f, color in BADGES.items() if f in FACETS and r[f"facet: {f}"])
+                    f'<span class="b-{color}">{badge_text(f, r[f"facet: {f}"])}</span>'
+                    for f, color in card_badges.items() if r[f"facet: {f}"])
                 title_html = (f'<div class="card-title" title="{html.escape(name)}">{name_html(r)}</div>'
                               if name else '<div class="card-title untitled">Unidentified</div>')
                 st.markdown(
@@ -659,7 +935,9 @@ with overview:
     else:
         st.markdown(f"How the **{len(ids)}** photos in the current results break down.")
         grid = st.columns(2)
-        for j, f in enumerate(FACETS):
+        shown = [f for f in OVERVIEW_FIRST if f in FACETS] + \
+                [f for f in FACETS if f not in OVERVIEW_FIRST and f not in OVERVIEW_HIDE]
+        for j, f in enumerate(shown):
             cnt = Counter(v for L in VALS[f][ids] for v in L)
             data = pd.DataFrame([(v, cnt[v]) for v in ordered(f, list(cnt), cnt)],
                                 columns=["value", "photos"])
@@ -677,8 +955,13 @@ with overview:
         st.markdown("#### Cross-tabulate two facets")
         st.caption("A quick orthogonality check: do values of one facet predict values of the other?")
         a, b = st.columns(2)
-        fa = a.selectbox("Rows", FACETS, index=0)
-        fb = b.selectbox("Columns", FACETS, index=min(1, len(FACETS) - 1))
+        fa = a.selectbox("Rows", shown, index=0)
+        fb = b.selectbox("Columns", shown, index=min(1, len(shown) - 1))
         long = pd.DataFrame([(x, y) for i in ids for x in VALS[fa][i] for y in VALS[fb][i]],
                             columns=[fa, fb])
         st.dataframe(pd.crosstab(long[fa], long[fb], margins=True, margins_name="Total"))
+
+# ---------------------------------------------------------------- footer
+st.markdown('<div class="site-footer">All photos © 2026 '
+            '<a href="https://lynn-linh.github.io/" target="_blank">@lynn-linh</a>. '
+            'All rights reserved.</div>', unsafe_allow_html=True)
