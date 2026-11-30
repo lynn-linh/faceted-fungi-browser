@@ -1,6 +1,6 @@
 # MycoBrowser
 
-A faceted browser with integrated search over 326 mushroom photos, built in Streamlit
+A faceted browser with integrated search over 325 mushroom photos, built in Streamlit
 for INFO 202 (Information Organization & Retrieval).
 
 ## Run locally

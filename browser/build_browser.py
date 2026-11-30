@@ -46,10 +46,12 @@ images = set(os.listdir(os.path.join(ROOT, "images")))
 
 out_cols = (["image", "title"] + [f"facet: {v}" for v in FACETS.values()]
             + ["facet: Species", "facet: Year", "facet: Source", "date", "caption", "notes", "species"])
-out = []
+out, skipped = [], []
 for r in labels:
     img = r["image_file"]
-    assert img in images, f"missing image {img}"
+    if img not in images:   # photo removed from images/ (or a filename typo): leave it out
+        skipped.append(f"{r['photo_id']} ({img})")
+        continue
     notes = clean(r.get("notes"))
     cap = caps.get(img, "")
     row = {"image": img,
@@ -88,6 +90,8 @@ with open(os.path.join(HERE, "tags_hierarchy.tsv"), "w") as f:
             f.write(f"Species: {genus} > {sp}\n")
 
 print(f"wrote {len(out)} rows to browser/browser.tsv")
+if skipped:
+    print(f"  SKIPPED {len(skipped)} row(s) with no file in images/:", ", ".join(skipped))
 for label in list(FACETS.values()) + ["Species", "Year", "Source"]:
     vals = sorted({row[f'facet: {label}'] for row in out})
     print(f"  {label}: {vals}")

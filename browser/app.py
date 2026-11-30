@@ -134,14 +134,19 @@ PALETTES = {
               "--b-green-bg": "#E2EFDC", "--b-green-fg": "#3B6B2E",
               "--b-blue-bg": "#E0E9F4", "--b-blue-fg": "#2D5986",
               "--b-purple-bg": "#ECE6F5", "--b-purple-fg": "#5B3F8C",
-              "--b-teal-bg": "#DDEFEC", "--b-teal-fg": "#1F6159", "--logo-filter": "none"},
+              "--b-teal-bg": "#DDEFEC", "--b-teal-fg": "#1F6159", "--logo-filter": "none",
+              # cursor trail colors, from the portfolio's palette
+              "--t-moss": "#7CB357", "--t-sprout": "#B5DC84", "--t-persimmon": "#D9542B",
+              "--t-sky": "#74C3D9"},
     "dark": {"--accent": "#C9894F", "--text": "#ECE4D8", "--muted": "#B0A699", "--faint": "#8E8579",
              "--b-orange-bg": "#45301E", "--b-orange-fg": "#F2B680",
              "--b-green-bg": "#2B3A26", "--b-green-fg": "#AED69F",
              "--b-blue-bg": "#24324A", "--b-blue-fg": "#AEC8EA",
              "--b-purple-bg": "#352B47", "--b-purple-fg": "#CDB8F0",
              "--b-teal-bg": "#1F3A37", "--b-teal-fg": "#9FDCD2",
-             "--logo-filter": "brightness(1.9) saturate(0.8)"},
+             "--logo-filter": "brightness(1.9) saturate(0.8)",
+             "--t-moss": "#7FBF6A", "--t-sprout": "#A9D680", "--t-persimmon": "#EF7046",
+             "--t-sky": "#7CCBE0"},
 }
 _theme = getattr(getattr(st.context, "theme", None), "type", None)
 PALETTE = PALETTES["dark" if _theme == "dark" else "light"]
@@ -199,7 +204,7 @@ body .sp .sp-rank, .card-title .sp .sp-rank, .detail-title .sp .sp-rank {
 .guide-facts { font-size: 0.92rem; color: var(--muted); line-height: 1.7; margin-bottom: 1rem; }
 .guide-facts b { color: var(--text); font-weight: 600; }
 .guide-facts a { color: inherit; }
-.guide { display: grid; grid-template-columns: 215px 1fr; column-gap: 1.25rem; align-items: center; }
+.guide { display: grid; grid-template-columns: 215px 1fr; column-gap: 2.25rem; align-items: center; }
 .mini-frame { grid-column: 1; grid-row: 1 / 5; align-self: stretch; border-radius: 0.6rem;
               border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent); }
 .mini-part { grid-column: 1; padding: 0 0.7rem; }
@@ -213,7 +218,14 @@ body .sp .sp-rank, .card-title .sp .sp-rank, .detail-title .sp .sp-rank {
 .guide-note b { color: var(--text); font-weight: 600; }
 .guide-num { flex: none; width: 1.3rem; height: 1.3rem; border-radius: 50%; display: inline-grid;
              place-items: center; font-size: 0.72rem; font-weight: 600; color: var(--accent);
-             border: 1px solid var(--accent); }
+             border: 1px solid var(--accent); position: relative; }
+/* A leader line from each number back into the card part it describes:
+   across the column gap and a little past the card's border, ending in a dot. */
+.guide-num::before { content: ''; position: absolute; top: 50%; right: calc(100% + 1px);
+             width: calc(2.25rem + 0.6rem); border-top: 1px solid var(--accent); }
+.guide-num::after { content: ''; position: absolute; top: calc(50% - 2.5px);
+             right: calc(100% + 2.25rem + 0.6rem - 2px); width: 5px; height: 5px;
+             border-radius: 50%; background: var(--accent); }
 .guide-tips { font-size: 0.9rem; color: var(--muted); line-height: 1.6; margin-top: 1.1rem; }
 .guide-tips b { color: var(--text); font-weight: 600; }
 .site-footer { margin-top: 2.5rem; padding-top: 1rem; text-align: center; font-size: 0.82rem; color: var(--muted);
@@ -653,15 +665,142 @@ THEME_SCRIPT = """
 </script>
 """
 
+# Same height for every photo card on the page, not just within a row. How many
+# lines the pills wrap to depends on the window width and on which filters are
+# on, so the tallest card is measured in the browser: clear the old minimum,
+# measure, then give every card the tallest height. Runs when the page changes
+# (new results, filters, page) or the window resizes.
+CARD_SCRIPT = """
+<script>
+(() => {
+  if (window.__mycoCards) return;
+  window.__mycoCards = true;
+  let queued = false;
+  const even = () => {
+    queued = false;
+    const cards = [...document.querySelectorAll('[class*="st-key-card_"]')];
+    if (!cards.length) return;
+    cards.forEach(c => c.style.minHeight = '');
+    const tallest = Math.max(...cards.map(c => c.getBoundingClientRect().height));
+    cards.forEach(c => c.style.minHeight = tallest + 'px');
+  };
+  const later = () => { if (!queued) { queued = true; setTimeout(() => requestAnimationFrame(even), 60); } };
+  new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('resize', later);
+  document.fonts && document.fonts.ready.then(later);
+  later();
+})();
+</script>
+"""
+
+# ---------------------------------------------------------------- cursor trail
+# The "forest" trail from my portfolio: pixel leaves that flutter down and
+# mushrooms that pop up behind the mouse. Mouse and pen only (not touch), and
+# off for anyone whose system asks for reduced motion.
+TRAIL_CSS = """
+<style>
+.lr-trail { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; overflow: hidden; }
+.lr-spark { position: absolute; left: 0; top: 0; width: 21px; height: 21px; margin: -10px 0 0 -10px;
+  shape-rendering: crispEdges; --o: #1F1A17;
+  filter: drop-shadow(1px 0 0 var(--o)) drop-shadow(-1px 0 0 var(--o)) drop-shadow(0 1px 0 var(--o)) drop-shadow(0 -1px 0 var(--o)); }
+.lr-spark--small { width: 14px; height: 14px; margin: -7px 0 0 -7px; }
+.lr-spark .f1 { animation: lr-f1 .9s steps(1) forwards; }
+.lr-spark .f2 { opacity: 0; animation: lr-f2 .9s steps(1) forwards; }
+.lr-spark .f3 { opacity: 0; animation: lr-f3 .9s steps(1) forwards; }
+@keyframes lr-f1 { 0% { opacity: 1; } 34% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes lr-f2 { 0% { opacity: 0; } 34% { opacity: 1; } 67% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes lr-f3 { 0% { opacity: 0; } 67% { opacity: 1; } 100% { opacity: 0; } }
+.lr-spark--leaf { fill: var(--t-moss); animation: lr-leaf-fall .9s steps(2) forwards; }
+.lr-spark--leaf .o { fill: var(--t-sprout); }
+.lr-spark--leaf.lr-spark--sprout { fill: var(--t-sprout); }
+.lr-spark--leaf.lr-spark--sprout .o { fill: var(--t-moss); }
+.lr-spark--mushroom { width: 24px; height: 21px; margin: -10px 0 0 -12px; fill: var(--t-persimmon);
+  animation: lr-mush-pop .7s steps(1) forwards; }
+.lr-spark--mushroom .o { fill: #F6F1E7; }
+.lr-spark--mushroom.lr-spark--sky { fill: var(--t-sky); }
+.lr-spark--mushroom.lr-spark--small { width: 16px; height: 14px; margin: -7px 0 0 -8px; }
+.lr-spark--mushroom :is(.f1, .f2, .f3) { animation-duration: .7s; }
+@keyframes lr-leaf-fall { 0% { translate: 0 0; } 34% { translate: 6px 10px; } 67% { translate: -4px 20px; } 100% { translate: 3px 30px; } }
+@keyframes lr-mush-pop { 0% { translate: 0 0; } 34% { translate: 0 -3px; } 67% { translate: 0 0; } 100% { translate: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .lr-trail { display: none; } }
+</style>
+"""
+
+TRAIL_SCRIPT = """
+<script>
+(() => {
+  if (window.__mycoTrail) return;          // Streamlit reruns: start only once
+  window.__mycoTrail = true;
+  if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const SVGNS = "http://www.w3.org/2000/svg";
+  // three frames each; "#" = main fill, "o" = second fill
+  const SPRITES = {
+    leaf: [
+      [".....##", "...####", "..#####", ".####o.", ".##o##.", "#o.....", "#......"],
+      ["##.....", "####...", "#####..", ".o####.", ".##o##.", ".....o#", "......#"],
+      [".......", "....##.", "..####.", "..#o#..", ".#.....", ".......", "......."]
+    ],
+    mushroom: [
+      ["........", "........", "........", "..####..", ".######.", "..oooo..", "..oooo.."],
+      ["..####..", ".#o####.", "#####o##", "#o######", "..oooo..", "..oooo..", "..oooo.."],
+      ["..####..", ".#o####.", "#####o##", "#o######", "..oooo..", "..oooo..", "..oooo.."]
+    ]
+  };
+  const PATTERN = [["leaf", ""], ["leaf", "lr-spark--sprout"], ["mushroom", ""],
+                   ["leaf", "lr-spark--sprout"], ["leaf", ""], ["mushroom", "lr-spark--sky"]];
+  const SPACING = 24, MAX = 20;
+  const sprite = (name) => {
+    const frames = SPRITES[name];
+    const svg = document.createElementNS(SVGNS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${frames[0][0].length} ${frames[0].length}`);
+    svg.setAttribute("aria-hidden", "true");
+    frames.forEach((rows, i) => {
+      const g = document.createElementNS(SVGNS, "g");
+      g.setAttribute("class", "f" + (i + 1));
+      rows.forEach((row, y) => {
+        for (let x = 0; x < row.length; x++) if (row[x] !== ".") {
+          const r = document.createElementNS(SVGNS, "rect");
+          r.setAttribute("x", x); r.setAttribute("y", y); r.setAttribute("width", 1); r.setAttribute("height", 1);
+          if (row[x] === "o") r.setAttribute("class", "o");
+          g.appendChild(r);
+        }
+      });
+      svg.appendChild(g);
+    });
+    return svg;
+  };
+  const layer = document.createElement("div");
+  layer.className = "lr-trail";
+  document.body.appendChild(layer);
+  let last = null, count = 0;
+  window.addEventListener("pointermove", (e) => {
+    if (e.pointerType && e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+    const x = e.clientX, y = e.clientY;
+    if (last && Math.abs(x - last[0]) + Math.abs(y - last[1]) < SPACING) return;
+    last = [x, y];
+    if (layer.childElementCount >= MAX) layer.removeChild(layer.firstChild);
+    const [name, extra] = PATTERN[count % PATTERN.length];
+    count++;
+    const s = sprite(name);
+    s.setAttribute("class", `lr-spark lr-spark--${name}${extra ? " " + extra : ""}${count % 2 ? " lr-spark--small" : ""}`);
+    // snap to a 3px grid so the pixels land on whole pixels
+    s.style.transform = `translate(${Math.round(x / 3) * 3}px, ${Math.round(y / 3) * 3}px)`;
+    s.addEventListener("animationend", (ev) => { if (ev.target === s) s.remove(); });
+    layer.appendChild(s);
+  }, { passive: true });
+})();
+</script>
+"""
+
 
 # ---------------------------------------------------------------- welcome guide
 @st.cache_data(show_spinner=False)
 def placeholder_mushroom(size=360):
     """An anonymous mushroom for the guide's sample card (PNG bytes): a white,
-    hand-drawn marker outline on deep brown, after a pen sketch."""
+    brush-painted outline on deep brown."""
     import random
-    from PIL import ImageDraw, ImageFilter
-    k = 3                      # draw 3x larger, then shrink, for smooth strokes
+    from PIL import ImageDraw
+    k = 4                      # draw 4x larger, then shrink, for smooth edges
     s = size * k
     rng = random.Random(7)     # fixed seed: the same "hand" every time
 
@@ -684,27 +823,43 @@ def placeholder_mushroom(size=360):
         curve((.40, .44), (.39, .70), (.38, .86), (.47, .86)),   # stem, left side and base
         curve((.47, .86), (.56, .86), (.56, .70), (.55, .55)),   # stem, right side
     ]
-    im = Image.new("RGBA", (s, s), "#46301F")
-    w = int(s * .052)
-    # Two passes, each on its own layer: a faint offset stroke, then the main
-    # one on top. Overlapping passes give the uneven edge of a felt marker.
-    for opacity, dx, dy in [(0.45, s * .007, -s * .005), (1.0, 0, 0)]:
-        layer = Image.new("L", (s, s), 0)
-        d = ImageDraw.Draw(layer)
-        for pts in strokes:   # a dense row of round dabs, like a marker tip
-            for x, y in pts:
-                x, y = x + dx, y + dy
-                d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=255)
-        mask = layer.filter(ImageFilter.GaussianBlur(k * .6)).point(lambda v: int(v * opacity))
-        ink = Image.new("RGBA", (s, s), (248, 243, 235, 255))
-        ink.putalpha(mask)
-        im.alpha_composite(ink)
-    im = im.convert("RGB").resize((size, size), Image.LANCZOS)
+    import math
+    w = s * .058               # full brush width
+    # Each stroke is painted as a bundle of bristles. Brush pressure swells in
+    # the middle and lifts at the ends, and the outer bristles run dry before
+    # the stroke ends, leaving the streaky tail of a real brush. No blur: the
+    # edges stay crisp, and drawing large then shrinking smooths them.
+    mask = Image.new("L", (s, s), 0)
+    d = ImageDraw.Draw(mask)
+    for pts in strokes:
+        n = len(pts) - 1
+        # (offset across the brush, where along the stroke it runs dry): the
+        # outer bristles give out first, so the tail breaks into streaks
+        bristles = [(o + rng.uniform(-.01, .01), 1.0 - rng.uniform(0, .7) * abs(o))
+                    for o in (j / 29 - .5 for j in range(30))]
+        for j, (x, y) in enumerate(pts):
+            t = j / n
+            ax, ay = pts[min(j + 1, n)]
+            bx, by = pts[max(j - 1, 0)]
+            dx, dy = ax - bx, ay - by
+            norm = math.hypot(dx, dy) or 1
+            nx, ny = -dy / norm, dx / norm            # unit normal to the stroke
+            press = .3 + .7 * math.sin(math.pi * min(max(t, .04), .96)) ** .5
+            for off, dry in bristles:
+                if t > dry:
+                    continue
+                r = w * .045 * (1.15 - .5 * abs(off))  # thicker bristles in the middle
+                px, py = x + nx * off * w * press, y + ny * off * w * press
+                d.ellipse([px - r, py - r, px + r, py + r], fill=255)
+    im = Image.new("RGB", (s, s), "#46301F")
+    im.paste(Image.new("RGB", (s, s), (248, 243, 235)), mask=mask)
+    im = im.resize((size, size), Image.LANCZOS)
     buf = io.BytesIO()
     im.save(buf, "PNG")
     return buf.getvalue()
 
 
+INAT_URL = "https://www.inaturalist.org/observations?subview=map&user_id=shehyphae&verifiable=any"
 _years = sorted(y for y in df["facet: Year"] if y.isdigit()) if "Year" in FACETS else []
 _timeline = f"{_years[0]}–{_years[-1]}" if _years else "—"
 
@@ -726,7 +881,9 @@ def guide():
     st.markdown(
         f'<div class="guide-facts"><b>Corpus:</b> {len(df)} photos taken by '
         f'<a href="https://lynn-linh.github.io/" target="_blank">@lynn-linh</a><br>'
-        f'<b>Timeline:</b> {_timeline}</div>'
+        f'<b>Timeline:</b> {_timeline}<br>'
+        f'<b>Verified observations:</b> <a href="{INAT_URL}" target="_blank">'
+        f'iNaturalist @shehyphae</a></div>'
         f'<div class="guide">'
         f'<div class="mini-frame"></div>'
         f'<div class="mini-part photo" style="grid-row:1">'
@@ -739,13 +896,24 @@ def guide():
         f'<div class="guide-tips"><b>Filter</b> with the menus above the search bar, and '
         f'<b>search</b> to rank photos by their captions and my notes.</div>',
         unsafe_allow_html=True)
-    if st.button("Start browsing", type="primary", key="close_guide"):
-        st.rerun()
+    with st.expander("Learn more"):
+        st.markdown(
+            "If you're interested in learning more about how to identify mushrooms, I would "
+            "recommend the following books and websites, which I have referenced for the "
+            "majority of these identifications.\n\n"
+            "- *Mushrooms of the Redwood Coast: A Comprehensive Guide to the Fungi of Coastal "
+            "Northern California*, by Christian Schwarz and Noah Siegel\n"
+            "- *Mushrooms Demystified*, by David Arora\n"
+            "- [MushroomExpert.com](https://www.mushroomexpert.com/)\n"
+            "- [iNaturalist.org](https://www.inaturalist.org/)")
+    with st.container(horizontal=True, horizontal_alignment="center"):
+        if st.button("Start browsing", type="primary", key="close_guide"):
+            st.rerun()
 
 
 logo_html = (f'<img src="data:image/png;base64,{base64.b64encode(LOGO.read_bytes()).decode()}" alt="">'
              if LOGO.exists() else "")
-st.html(f'<div class="app-header">{logo_html}<h1>MycoBrowser</h1></div>{THEME_SCRIPT}',
+st.html(f'<div class="app-header">{logo_html}<h1>MycoBrowser</h1></div>{THEME_SCRIPT}{CARD_SCRIPT}{TRAIL_CSS}{TRAIL_SCRIPT}',
         unsafe_allow_javascript=True)
 open_guide = st.button("How to use", icon=":material/help:", type="tertiary", key="guide_btn")
 # Show the guide once when someone first opens the app, and whenever they ask.
@@ -907,7 +1075,9 @@ with browse:
         for col, i in zip(cols, page_ids[r0:r0 + COLS]):
             r = df.loc[i]
             name = display_name(r)
-            with col.container(border=True):
+            # height="stretch": every card in a row grows to the tallest one;
+            # CARD_SCRIPT then evens out the rows (key -> .st-key-card_<i>)
+            with col.container(border=True, height="stretch", key=f"card_{i}"):
                 with st.container(key=f"photo_{i}"):
                     if st.button(f"View details: {name or 'unidentified photo'}", key=f"open_{i}"):
                         detail(i)
@@ -925,9 +1095,11 @@ with browse:
                     f'{highlight_html(r.caption, query)}</div></div>',
                     unsafe_allow_html=True)
     if n_pages > 1:
-        nav = st.columns([1, 1, 6])
-        nav[0].button("← Previous", on_click=go, args=(-1,), disabled=st.session_state.page == 0)
-        nav[1].button("Next →", on_click=go, args=(1,), disabled=st.session_state.page >= n_pages - 1)
+        # Previous on the left, Next pushed to the right edge of the card grid
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.button("← Previous", on_click=go, args=(-1,), disabled=st.session_state.page == 0)
+            st.space("stretch")
+            st.button("Next →", on_click=go, args=(1,), disabled=st.session_state.page >= n_pages - 1)
 
 with overview:
     if not ids:
@@ -964,4 +1136,6 @@ with overview:
 # ---------------------------------------------------------------- footer
 st.markdown('<div class="site-footer">All photos © 2026 '
             '<a href="https://lynn-linh.github.io/" target="_blank">@lynn-linh</a>. '
-            'All rights reserved.</div>', unsafe_allow_html=True)
+            'All rights reserved.<br>Verified observations on '
+            f'<a href="{INAT_URL}" target="_blank">iNaturalist</a>.</div>',
+            unsafe_allow_html=True)
