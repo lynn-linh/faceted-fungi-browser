@@ -13,6 +13,7 @@ automatically once build_browser.py adds them.
 import base64
 import datetime
 import html
+import json
 import inspect
 import io
 import math
@@ -1029,6 +1030,22 @@ with browse:
             st.space("stretch")
             st.button("Next →", on_click=go, args=(1,), disabled=st.session_state.page >= n_pages - 1)
 
+CHART_FONT = 15   # px, axis labels and counts in the Overview charts
+CHART_STEP = 84   # px per bar slot, the same in every chart
+
+
+def label_lines(value, width=11):
+    """Axis label as lines: one word per line, over-long words hyphenated."""
+    lines = []
+    for w in value.split(" "):
+        while len(w) > width:
+            cut = len(w) // 2 if len(w) <= 2 * width else width
+            lines.append(w[:cut] + "-")
+            w = w[cut:]
+        lines.append(w)
+    return lines
+
+
 def column_chart(f, ids, height):
     """Vertical bars for one facet, values in their usual order, count on top."""
     cnt = Counter(v for L in VALS[f][ids] for v in L)
@@ -1036,18 +1053,21 @@ def column_chart(f, ids, height):
     top = max(data.photos.max(), 1) * 1.18          # headroom for the count labels
     base = alt.Chart(data).encode(
         x=alt.X("value:N", sort=None, title=None,
-                axis=alt.Axis(labelAngle=0, labelExpr="split(datum.label, ' ')", labelLimit=0,
+                axis=alt.Axis(labelAngle=0, labelLimit=0,
+                              labelExpr=f"{json.dumps({v: label_lines(v) for v in data.value})}[datum.label]",
                               domain=False, ticks=False, labelPadding=8)),
         y=alt.Y("photos:Q", title=None, axis=None, scale=alt.Scale(domain=[0, top], nice=False)),
         tooltip=["value", "photos"])
     bars = base.mark_bar(color=PALETTE["--accent"], cornerRadiusTopLeft=3, cornerRadiusTopRight=3,
-                         # 46px bars everywhere, but never more than 80% of a
-                         # slot, so narrow screens don't overlap them
-                         width=alt.ExprRef("min(46, bandwidth('x') * 0.8)"))
-    labels = base.mark_text(baseline="bottom", dy=-4, color=PALETTE["--text"], font="Chivo").encode(
-        text="photos:Q")
-    return ((bars + labels).properties(height=height)
-            .configure_axis(labelFont="Chivo", labelColor=PALETTE["--muted"]).configure_view(stroke=None))
+                         width=alt.ExprRef("bandwidth('x') * 0.8"))
+    labels = base.mark_text(baseline="bottom", dy=-4, color=PALETTE["--text"], font="Chivo",
+                            fontSize=CHART_FONT).encode(text="photos:Q")
+    # Every value gets the same fixed-width slot, so the bars sit close
+    # together instead of spreading over the whole column.
+    return ((bars + labels).properties(height=height, width=alt.Step(CHART_STEP))
+            .configure_scale(bandPaddingInner=0.1, bandPaddingOuter=0.05)
+            .configure_axis(labelFont="Chivo", labelColor=PALETTE["--muted"], labelFontSize=CHART_FONT)
+            .configure_view(stroke=None))
 
 
 def year_season_chart(ids, height):
@@ -1061,7 +1081,8 @@ def year_season_chart(ids, height):
                 size=alt.Size("photos:Q", legend=None, scale=alt.Scale(range=[30, 1000], zero=True)),
                 tooltip=["year", "season", "photos"])
             .properties(height=height)
-            .configure_axis(labelFont="Chivo", labelColor=PALETTE["--muted"], domain=False, ticks=False)
+            .configure_axis(labelFont="Chivo", labelColor=PALETTE["--muted"], labelFontSize=CHART_FONT,
+                            domain=False, ticks=False)
             .configure_view(stroke=None))
 
 
@@ -1084,7 +1105,7 @@ with overview:
                         st.altair_chart(year_season_chart(ids, CHART_H), **stretch(st.altair_chart))
                     else:
                         st.markdown(f"**{f}**")
-                        st.altair_chart(column_chart(f, ids, CHART_H), **stretch(st.altair_chart))
+                        st.altair_chart(column_chart(f, ids, CHART_H), width="content")
 
         st.markdown("#### Cross-tabulate two facets")
         st.caption("A quick orthogonality check: do values of one facet predict values of the other?")
