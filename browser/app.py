@@ -183,6 +183,12 @@ st.markdown("""
             -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .app-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.2rem; }
 .app-header img { height: 84px; }
+/* Etymology line under the title: small, italic, muted; the Greek word in
+   the serif used for species names. */
+.app-tagline { margin: 0.25rem 0 0; font-size: 0.95rem; font-style: italic; color: var(--muted); }
+body .app-tagline .headword { font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace !important;
+    font-style: normal; font-weight: 600; color: var(--text); }
+body .app-tagline .greek { font-family: 'IBM Plex Serif', Georgia, serif !important; font-style: italic; color: var(--text); }
 .app-header h1, .app-header h1 * { margin: 0; padding: 0; font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace !important;
                  font-weight: 600; letter-spacing: -0.02em; font-size: 2.75rem; line-height: 1.2; color: var(--text); }
 /* Species names: IBM Plex Serif italic, everywhere they appear. In the
@@ -757,7 +763,7 @@ _years = sorted(y for y in df["facet: Year"] if y.isdigit()) if "Year" in FACETS
 _timeline = f"{_years[0]}–{_years[-1]}" if _years else "—"
 
 
-@dialog("How to use the browser", width="medium")
+@dialog("About MycoBrowser", width="medium")
 def guide():
     badges = "".join(f'<span class="b-{color}">{html.escape(f)}</span>'
                      for f, color in BADGES.items() if f in FACETS)
@@ -806,9 +812,13 @@ def guide():
 
 logo_html = (f'<img src="data:image/png;base64,{base64.b64encode(LOGO.read_bytes()).decode()}" alt="">'
              if LOGO.exists() else "")
-st.html(f'<div class="app-header">{logo_html}<h1>MycoBrowser</h1></div>{THEME_SCRIPT}{CARD_SCRIPT}',
+st.html(f'<div class="app-header">{logo_html}<div><h1>MycoBrowser</h1>'
+        f'<p class="app-tagline"><span class="headword">myco-</span> · from Greek '
+        f'<span class="greek" lang="grc-Latn">mýkēs</span> '
+        f'(<span lang="grc">μύκης</span>): fungus, mushroom</p>'
+        f'</div></div>{THEME_SCRIPT}{CARD_SCRIPT}',
         unsafe_allow_javascript=True)
-open_guide = st.button("How to use", icon=":material/help:", type="tertiary", key="guide_btn")
+open_guide = st.button("More info", icon=":material/info:", type="tertiary", key="guide_btn")
 # Show the guide once when someone first opens the app, and whenever they ask.
 if open_guide or not st.session_state.get("guide_seen"):
     st.session_state.guide_seen = True
