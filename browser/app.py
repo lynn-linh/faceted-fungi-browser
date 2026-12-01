@@ -31,7 +31,7 @@ HIER = HERE / "tags_hierarchy.tsv"
 IMG_DIR = HERE.parent / "images"
 LOGO = HERE / "assets" / "logo.png"
 FONT_DIR = HERE / "assets" / "fonts"  # IBM Plex Mono (SIL Open Font License)
-FAVICON = HERE / "assets" / "favicon.png"  # white mushroom on brown, for the browser tab
+FAVICON = HERE / "assets" / "favicon.png"  # brown mushroom on cream, for the browser tab
 
 # Facets whose values have a natural order; all others are listed by count.
 VALUE_ORDER = {
@@ -146,7 +146,7 @@ PALETTES = {
              "--b-blue-bg": "#24324A", "--b-blue-fg": "#AEC8EA",
              "--b-purple-bg": "#352B47", "--b-purple-fg": "#CDB8F0",
              "--b-teal-bg": "#1F3A37", "--b-teal-fg": "#9FDCD2",
-             "--logo-filter": "brightness(1.9) saturate(0.8)"},
+             "--logo-filter": "brightness(0) invert(0.9) sepia(0.2)"},
 }
 _theme = getattr(getattr(st.context, "theme", None), "type", None)
 PALETTE = PALETTES["dark" if _theme == "dark" else "light"]
