@@ -243,6 +243,11 @@ body .sp .sp-rank, .card-title .sp .sp-rank, .detail-title .sp .sp-rank {
    readers); the name is shown large above the table, aligned with it. */
 [data-testid="stDialog"]:has(.detail-body) h2 {
     position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* With the title hidden, the content moves up level with the close (X)
+   button and the big name used to sit on top of it, swallowing clicks. Keep
+   the X above the content, and leave the name room on the right. */
+[data-testid="stDialog"]:has(.detail-body) button[aria-label="Close"] { z-index: 2; }
+.detail-name { padding-right: 2.25rem; }
 .detail-name, .detail-name * { font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace !important;
     font-size: 2rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; color: var(--text);
     margin: 0 0 0.5rem; }
