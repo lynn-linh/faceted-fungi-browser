@@ -54,8 +54,8 @@ FILTER_HIDE = {"Source", "Photographic purpose"}
 # Overview charts, row by row, with relative widths. Season has no chart of
 # its own: the Year chart is a year x season grid that covers it.
 OVERVIEW_ROWS = [(["Habitat / setting"], [1]),
-                 (["Life stage", "Edibility"], [1, 1]),
-                 (["Year", "For art or science"], [2, 1])]
+                 (["Life stage", "Edibility", "For art or science"], [3, 6, 2]),
+                 (["Year"], [1])]
 # facets left out of the cross-tab menus
 OVERVIEW_HIDE = {"Species", "Source"}
 # Season from the month a photo was taken, with a Material Symbols line icon.
