@@ -1041,7 +1041,9 @@ def column_chart(f, ids, height):
         y=alt.Y("photos:Q", title=None, axis=None, scale=alt.Scale(domain=[0, top], nice=False)),
         tooltip=["value", "photos"])
     bars = base.mark_bar(color=PALETTE["--accent"], cornerRadiusTopLeft=3, cornerRadiusTopRight=3,
-                         width=30)   # same bar width in every chart
+                         # 46px bars everywhere, but never more than 80% of a
+                         # slot, so narrow screens don't overlap them
+                         width=alt.ExprRef("min(46, bandwidth('x') * 0.8)"))
     labels = base.mark_text(baseline="bottom", dy=-4, color=PALETTE["--text"], font="Chivo").encode(
         text="photos:Q")
     return ((bars + labels).properties(height=height)
