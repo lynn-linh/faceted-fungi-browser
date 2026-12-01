@@ -50,9 +50,13 @@ FACET_NOTES = {"Photographic purpose": "202 assignment labeling (HW 2–4)"}
 # Facets that don't get a filter menu (they still appear in details / Overview).
 FILTER_HIDE = {"Source", "Photographic purpose"}
 # Overview of results: charts left out, and the chart order (others follow).
+# Overview charts, row by row, with relative widths. Season has no chart of
+# its own: the Year chart is a year x season grid that covers it.
+OVERVIEW_ROWS = [(["Habitat / setting"], [1]),
+                 (["Life stage", "Edibility"], [1, 1]),
+                 (["Year", "For art or science"], [2, 1])]
+# facets left out of the cross-tab menus
 OVERVIEW_HIDE = {"Species", "Source"}
-OVERVIEW_FIRST = ["Photographic purpose", "Habitat / setting", "Edibility", "Life stage",
-                  "For art or science", "Season", "Year"]
 # Season from the month a photo was taken, with a Material Symbols line icon.
 # Northern-hemisphere meteorological seasons (Dec–Feb is winter); nearly all
 # the photos are from the Pacific Northwest. Photos with no date are "Unknown".
@@ -203,7 +207,7 @@ body .sp .sp-rank, .card-title .sp .sp-rank, .detail-title .sp .sp-rank {
 /* Welcome guide (dialog): corpus facts, then a miniature photo card whose
    parts line up with numbered notes. Each card part and its note share a
    grid row; .mini-frame spans the rows and draws the card's border. */
-.guide-facts { font-size: 0.92rem; color: var(--muted); line-height: 1.7; margin-bottom: 1rem; }
+.guide-facts { font-size: 0.92rem; color: var(--muted); line-height: 1.7; margin-bottom: 1.5rem; }
 .guide-facts b { color: var(--text); font-weight: 600; }
 .guide-facts a { color: inherit; }
 .guide { display: grid; grid-template-columns: 215px 1fr; column-gap: 2.25rem; align-items: center; }
@@ -228,7 +232,9 @@ body .sp .sp-rank, .card-title .sp .sp-rank, .detail-title .sp .sp-rank {
 .guide-num::after { content: ''; position: absolute; top: calc(50% - 2.5px);
              right: calc(100% + 2.25rem + 0.6rem - 2px); width: 5px; height: 5px;
              border-radius: 50%; background: var(--accent); }
-.guide-tips { font-size: 0.9rem; color: var(--muted); line-height: 1.6; margin-top: 1.1rem; }
+/* The guide's sections (facts, card, tips, Learn more, button) sit 1.5rem apart. */
+.guide-tips { font-size: 0.9rem; color: var(--muted); line-height: 1.6; margin: 1.5rem 0 1.5rem; }
+.st-key-guide_actions { margin-top: 0.5rem; }
 .guide-tips b { color: var(--text); font-weight: 600; }
 .site-footer { margin-top: 2.5rem; padding-top: 1rem; text-align: center; font-size: 0.82rem; color: var(--muted);
                border-top: 1px solid color-mix(in srgb, var(--muted) 22%, transparent); }
@@ -810,7 +816,7 @@ def guide():
             "- *Mushrooms Demystified*, by David Arora\n"
             "- [MushroomExpert.com](https://www.mushroomexpert.com/)\n"
             "- [iNaturalist.org](https://www.inaturalist.org/)")
-    with st.container(horizontal=True, horizontal_alignment="center"):
+    with st.container(horizontal=True, horizontal_alignment="center", key="guide_actions"):
         if st.button("Start browsing", type="primary", key="close_guide"):
             st.rerun()
 
@@ -829,17 +835,21 @@ if open_guide or not st.session_state.get("guide_seen"):
     st.session_state.guide_seen = True
     guide()
 
-filter_row()
-
-top = st.columns([6, 2, 1.2])
-top[0].text_input("Search", key="q", placeholder='Search, e.g. "mushroom on a log" or "oysters"',
-                  label_visibility="collapsed", on_change=on_search)
-# Default view: oldest photos first, 48 per page. The sort lives in
-# session_state["sort"] so on_search can switch it to Best match.
-st.session_state.setdefault("sort", DEFAULT_SORT)
-sort = top[1].selectbox("Sort", ["Best match", "In season now", "Newest first", "Oldest first"],
-                        key="sort", label_visibility="collapsed")
-per_page = top[2].selectbox("Per page", [24, 48, 96], index=1, label_visibility="collapsed")
+# The filter menus and the search row share one fitted block: the block is as
+# wide as the row of filter menus, and the search box stretches to fill it,
+# so the per-page box ends right under the last filter menu.
+with st.container(width="content", key="controls"):
+    filter_row()
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key="search_row"):
+        st.text_input("Search", key="q", placeholder='Search, e.g. "mushroom on a log" or "oysters"',
+                      label_visibility="collapsed", on_change=on_search, width="stretch")
+        # Default view: oldest photos first, 48 per page. The sort lives in
+        # session_state["sort"] so on_search can switch it to Best match.
+        st.session_state.setdefault("sort", DEFAULT_SORT)
+        sort = st.selectbox("Sort", ["Best match", "In season now", "Newest first", "Oldest first"],
+                            key="sort", label_visibility="collapsed", width=160)
+        per_page = st.selectbox("Per page", [24, 48, 96], index=1, label_visibility="collapsed",
+                                format_func=lambda n: f"{n} photos", width=128)
 st.toggle("Search my notes and species IDs too", key="use_notes", value=True,
           help="Off = search only the BLIP captions (what HW4's BM25 indexed).")
 
@@ -1019,34 +1029,67 @@ with browse:
             st.space("stretch")
             st.button("Next →", on_click=go, args=(1,), disabled=st.session_state.page >= n_pages - 1)
 
+def column_chart(f, ids, height):
+    """Vertical bars for one facet, values in their usual order, count on top."""
+    cnt = Counter(v for L in VALS[f][ids] for v in L)
+    data = pd.DataFrame([(v, cnt[v]) for v in ordered(f, list(cnt), cnt)], columns=["value", "photos"])
+    top = max(data.photos.max(), 1) * 1.18          # headroom for the count labels
+    base = alt.Chart(data).encode(
+        x=alt.X("value:N", sort=None, title=None,
+                axis=alt.Axis(labelAngle=0, labelExpr="split(datum.label, ' ')", labelLimit=0,
+                              domain=False, ticks=False, labelPadding=8)),
+        y=alt.Y("photos:Q", title=None, axis=None, scale=alt.Scale(domain=[0, top], nice=False)),
+        tooltip=["value", "photos"])
+    bars = base.mark_bar(color=PALETTE["--accent"], cornerRadiusTopLeft=3, cornerRadiusTopRight=3,
+                         width=30)   # same bar width in every chart
+    labels = base.mark_text(baseline="bottom", dy=-4, color=PALETTE["--text"], font="Chivo").encode(
+        text="photos:Q")
+    return ((bars + labels).properties(height=height)
+            .configure_axis(labelFont="Chivo", labelColor=PALETTE["--muted"]).configure_view(stroke=None))
+
+
+def year_season_chart(ids, height):
+    """Year x season bubble grid: circle area = photos taken that season."""
+    pairs = Counter((y, s) for i in ids for y in VALS["Year"][i] for s in VALS["Season"][i])
+    data = pd.DataFrame([(y, s, n) for (y, s), n in pairs.items()], columns=["year", "season", "photos"])
+    seasons = [s for s in VALUE_ORDER["Season"] if s in set(data.season)]
+    return (alt.Chart(data).mark_circle(color=PALETTE["--accent"], opacity=0.85).encode(
+                x=alt.X("year:O", title=None, axis=alt.Axis(labelAngle=0, grid=False, labelPadding=8)),
+                y=alt.Y("season:N", sort=seasons, title=None, axis=alt.Axis(grid=True)),
+                size=alt.Size("photos:Q", legend=None, scale=alt.Scale(range=[30, 1000], zero=True)),
+                tooltip=["year", "season", "photos"])
+            .properties(height=height)
+            .configure_axis(labelFont="Chivo", labelColor=PALETTE["--muted"], domain=False, ticks=False)
+            .configure_view(stroke=None))
+
+
 with overview:
     if not ids:
         st.info("No photos in the current results.")
     else:
         st.markdown(f"How the **{len(ids)}** photos in the current results break down.")
-        grid = st.columns(2)
-        shown = [f for f in OVERVIEW_FIRST if f in FACETS] + \
-                [f for f in FACETS if f not in OVERVIEW_FIRST and f not in OVERVIEW_HIDE]
-        for j, f in enumerate(shown):
-            cnt = Counter(v for L in VALS[f][ids] for v in L)
-            data = pd.DataFrame([(v, cnt[v]) for v in ordered(f, list(cnt), cnt)],
-                                columns=["value", "photos"])
-            base = alt.Chart(data).encode(
-                y=alt.Y("value:N", sort=None, title=None, axis=alt.Axis(labelLimit=240)),
-                x=alt.X("photos:Q", title=None),
-                tooltip=["value", "photos"])
-            chart = (base.mark_bar(color=PALETTE["--accent"], cornerRadiusEnd=3)
-                     + base.mark_text(align="left", dx=4, color=PALETTE["--text"], font="Chivo")
-                       .encode(text="photos:Q")).configure_axis(labelFont="Chivo")
-            with grid[j % 2]:
-                st.markdown(f"**{f}**")
-                st.altair_chart(chart.properties(height=alt.Step(26)), **stretch(st.altair_chart))
+        # Fixed layout: each row lists its charts and their relative widths.
+        # Every chart is the same height, so the charts in a row line up.
+        CHART_H = 230
+        for row, widths in OVERVIEW_ROWS:
+            row = [f for f in row if f in FACETS]
+            if not row:
+                continue
+            for col, f in zip(st.columns(widths[:len(row)], gap="large"), row):
+                with col:
+                    if f == "Year" and "Season" in FACETS:
+                        st.markdown("**Year × season**")
+                        st.altair_chart(year_season_chart(ids, CHART_H), **stretch(st.altair_chart))
+                    else:
+                        st.markdown(f"**{f}**")
+                        st.altair_chart(column_chart(f, ids, CHART_H), **stretch(st.altair_chart))
 
         st.markdown("#### Cross-tabulate two facets")
         st.caption("A quick orthogonality check: do values of one facet predict values of the other?")
         a, b = st.columns(2)
-        fa = a.selectbox("Rows", shown, index=0)
-        fb = b.selectbox("Columns", shown, index=min(1, len(shown) - 1))
+        cross = [f for f in FACETS if f not in OVERVIEW_HIDE]
+        fa = a.selectbox("Rows", cross, index=0)
+        fb = b.selectbox("Columns", cross, index=min(1, len(cross) - 1))
         long = pd.DataFrame([(x, y) for i in ids for x in VALS[fa][i] for y in VALS[fb][i]],
                             columns=[fa, fb])
         st.dataframe(pd.crosstab(long[fa], long[fb], margins=True, margins_name="Total"))
