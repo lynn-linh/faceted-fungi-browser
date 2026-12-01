@@ -11,6 +11,7 @@ a sidebar facet, so new facets (model predictions, clusters) show up
 automatically once build_browser.py adds them.
 """
 import base64
+import datetime
 import html
 import inspect
 import io
@@ -134,19 +135,14 @@ PALETTES = {
               "--b-green-bg": "#E2EFDC", "--b-green-fg": "#3B6B2E",
               "--b-blue-bg": "#E0E9F4", "--b-blue-fg": "#2D5986",
               "--b-purple-bg": "#ECE6F5", "--b-purple-fg": "#5B3F8C",
-              "--b-teal-bg": "#DDEFEC", "--b-teal-fg": "#1F6159", "--logo-filter": "none",
-              # cursor trail colors, from the portfolio's palette
-              "--t-moss": "#7CB357", "--t-sprout": "#B5DC84", "--t-persimmon": "#D9542B",
-              "--t-sky": "#74C3D9"},
+              "--b-teal-bg": "#DDEFEC", "--b-teal-fg": "#1F6159", "--logo-filter": "none"},
     "dark": {"--accent": "#C9894F", "--text": "#ECE4D8", "--muted": "#B0A699", "--faint": "#8E8579",
              "--b-orange-bg": "#45301E", "--b-orange-fg": "#F2B680",
              "--b-green-bg": "#2B3A26", "--b-green-fg": "#AED69F",
              "--b-blue-bg": "#24324A", "--b-blue-fg": "#AEC8EA",
              "--b-purple-bg": "#352B47", "--b-purple-fg": "#CDB8F0",
              "--b-teal-bg": "#1F3A37", "--b-teal-fg": "#9FDCD2",
-             "--logo-filter": "brightness(1.9) saturate(0.8)",
-             "--t-moss": "#7FBF6A", "--t-sprout": "#A9D680", "--t-persimmon": "#EF7046",
-             "--t-sky": "#7CCBE0"},
+             "--logo-filter": "brightness(1.9) saturate(0.8)"},
 }
 _theme = getattr(getattr(st.context, "theme", None), "type", None)
 PALETTE = PALETTES["dark" if _theme == "dark" else "light"]
@@ -424,9 +420,8 @@ def photo_id(r):
 
 
 def display_name(r):
-    """Card/detail title without the photo ID: my notes, else the species, else ''."""
-    if r.notes:
-        return r.notes
+    """Card/detail title: the Latin species name when there is one, else ''
+    (shown as "Unidentified"). Common names stay in the notes."""
     sp = r.get("facet: Species", "")
     return sp if sp and sp != "Not identified" else ""
 
@@ -455,9 +450,7 @@ def species_html(name, md=False):
 
 
 def name_html(r):
-    """display_name as HTML, with the species styling when the name is a species."""
-    if r.notes:
-        return html.escape(r.notes)
+    """display_name as HTML, with the species styling."""
     name = display_name(r)
     return species_html(name) if name else ""
 
@@ -693,106 +686,6 @@ CARD_SCRIPT = """
 </script>
 """
 
-# ---------------------------------------------------------------- cursor trail
-# The "forest" trail from my portfolio: pixel leaves that flutter down and
-# mushrooms that pop up behind the mouse. Mouse and pen only (not touch), and
-# off for anyone whose system asks for reduced motion.
-TRAIL_CSS = """
-<style>
-.lr-trail { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; overflow: hidden; }
-.lr-spark { position: absolute; left: 0; top: 0; width: 21px; height: 21px; margin: -10px 0 0 -10px;
-  shape-rendering: crispEdges; --o: #1F1A17;
-  filter: drop-shadow(1px 0 0 var(--o)) drop-shadow(-1px 0 0 var(--o)) drop-shadow(0 1px 0 var(--o)) drop-shadow(0 -1px 0 var(--o)); }
-.lr-spark--small { width: 14px; height: 14px; margin: -7px 0 0 -7px; }
-.lr-spark .f1 { animation: lr-f1 .9s steps(1) forwards; }
-.lr-spark .f2 { opacity: 0; animation: lr-f2 .9s steps(1) forwards; }
-.lr-spark .f3 { opacity: 0; animation: lr-f3 .9s steps(1) forwards; }
-@keyframes lr-f1 { 0% { opacity: 1; } 34% { opacity: 0; } 100% { opacity: 0; } }
-@keyframes lr-f2 { 0% { opacity: 0; } 34% { opacity: 1; } 67% { opacity: 0; } 100% { opacity: 0; } }
-@keyframes lr-f3 { 0% { opacity: 0; } 67% { opacity: 1; } 100% { opacity: 0; } }
-.lr-spark--leaf { fill: var(--t-moss); animation: lr-leaf-fall .9s steps(2) forwards; }
-.lr-spark--leaf .o { fill: var(--t-sprout); }
-.lr-spark--leaf.lr-spark--sprout { fill: var(--t-sprout); }
-.lr-spark--leaf.lr-spark--sprout .o { fill: var(--t-moss); }
-.lr-spark--mushroom { width: 24px; height: 21px; margin: -10px 0 0 -12px; fill: var(--t-persimmon);
-  animation: lr-mush-pop .7s steps(1) forwards; }
-.lr-spark--mushroom .o { fill: #F6F1E7; }
-.lr-spark--mushroom.lr-spark--sky { fill: var(--t-sky); }
-.lr-spark--mushroom.lr-spark--small { width: 16px; height: 14px; margin: -7px 0 0 -8px; }
-.lr-spark--mushroom :is(.f1, .f2, .f3) { animation-duration: .7s; }
-@keyframes lr-leaf-fall { 0% { translate: 0 0; } 34% { translate: 6px 10px; } 67% { translate: -4px 20px; } 100% { translate: 3px 30px; } }
-@keyframes lr-mush-pop { 0% { translate: 0 0; } 34% { translate: 0 -3px; } 67% { translate: 0 0; } 100% { translate: 0 0; } }
-@media (prefers-reduced-motion: reduce) { .lr-trail { display: none; } }
-</style>
-"""
-
-TRAIL_SCRIPT = """
-<script>
-(() => {
-  if (window.__mycoTrail) return;          // Streamlit reruns: start only once
-  window.__mycoTrail = true;
-  if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const SVGNS = "http://www.w3.org/2000/svg";
-  // three frames each; "#" = main fill, "o" = second fill
-  const SPRITES = {
-    leaf: [
-      [".....##", "...####", "..#####", ".####o.", ".##o##.", "#o.....", "#......"],
-      ["##.....", "####...", "#####..", ".o####.", ".##o##.", ".....o#", "......#"],
-      [".......", "....##.", "..####.", "..#o#..", ".#.....", ".......", "......."]
-    ],
-    mushroom: [
-      ["........", "........", "........", "..####..", ".######.", "..oooo..", "..oooo.."],
-      ["..####..", ".#o####.", "#####o##", "#o######", "..oooo..", "..oooo..", "..oooo.."],
-      ["..####..", ".#o####.", "#####o##", "#o######", "..oooo..", "..oooo..", "..oooo.."]
-    ]
-  };
-  const PATTERN = [["leaf", ""], ["leaf", "lr-spark--sprout"], ["mushroom", ""],
-                   ["leaf", "lr-spark--sprout"], ["leaf", ""], ["mushroom", "lr-spark--sky"]];
-  const SPACING = 24, MAX = 20;
-  const sprite = (name) => {
-    const frames = SPRITES[name];
-    const svg = document.createElementNS(SVGNS, "svg");
-    svg.setAttribute("viewBox", `0 0 ${frames[0][0].length} ${frames[0].length}`);
-    svg.setAttribute("aria-hidden", "true");
-    frames.forEach((rows, i) => {
-      const g = document.createElementNS(SVGNS, "g");
-      g.setAttribute("class", "f" + (i + 1));
-      rows.forEach((row, y) => {
-        for (let x = 0; x < row.length; x++) if (row[x] !== ".") {
-          const r = document.createElementNS(SVGNS, "rect");
-          r.setAttribute("x", x); r.setAttribute("y", y); r.setAttribute("width", 1); r.setAttribute("height", 1);
-          if (row[x] === "o") r.setAttribute("class", "o");
-          g.appendChild(r);
-        }
-      });
-      svg.appendChild(g);
-    });
-    return svg;
-  };
-  const layer = document.createElement("div");
-  layer.className = "lr-trail";
-  document.body.appendChild(layer);
-  let last = null, count = 0;
-  window.addEventListener("pointermove", (e) => {
-    if (e.pointerType && e.pointerType !== "mouse" && e.pointerType !== "pen") return;
-    const x = e.clientX, y = e.clientY;
-    if (last && Math.abs(x - last[0]) + Math.abs(y - last[1]) < SPACING) return;
-    last = [x, y];
-    if (layer.childElementCount >= MAX) layer.removeChild(layer.firstChild);
-    const [name, extra] = PATTERN[count % PATTERN.length];
-    count++;
-    const s = sprite(name);
-    s.setAttribute("class", `lr-spark lr-spark--${name}${extra ? " " + extra : ""}${count % 2 ? " lr-spark--small" : ""}`);
-    // snap to a 3px grid so the pixels land on whole pixels
-    s.style.transform = `translate(${Math.round(x / 3) * 3}px, ${Math.round(y / 3) * 3}px)`;
-    s.addEventListener("animationend", (ev) => { if (ev.target === s) s.remove(); });
-    layer.appendChild(s);
-  }, { passive: true });
-})();
-</script>
-"""
-
-
 # ---------------------------------------------------------------- welcome guide
 @st.cache_data(show_spinner=False)
 def placeholder_mushroom(size=360):
@@ -913,7 +806,7 @@ def guide():
 
 logo_html = (f'<img src="data:image/png;base64,{base64.b64encode(LOGO.read_bytes()).decode()}" alt="">'
              if LOGO.exists() else "")
-st.html(f'<div class="app-header">{logo_html}<h1>MycoBrowser</h1></div>{THEME_SCRIPT}{CARD_SCRIPT}{TRAIL_CSS}{TRAIL_SCRIPT}',
+st.html(f'<div class="app-header">{logo_html}<h1>MycoBrowser</h1></div>{THEME_SCRIPT}{CARD_SCRIPT}',
         unsafe_allow_javascript=True)
 open_guide = st.button("How to use", icon=":material/help:", type="tertiary", key="guide_btn")
 # Show the guide once when someone first opens the app, and whenever they ask.
@@ -929,7 +822,7 @@ top[0].text_input("Search", key="q", placeholder='Search, e.g. "mushroom on a lo
 # Default view: oldest photos first, 48 per page. The sort lives in
 # session_state["sort"] so on_search can switch it to Best match.
 st.session_state.setdefault("sort", DEFAULT_SORT)
-sort = top[1].selectbox("Sort", ["Best match", "Photo ID", "Newest first", "Oldest first"],
+sort = top[1].selectbox("Sort", ["Best match", "In season now", "Newest first", "Oldest first"],
                         key="sort", label_visibility="collapsed")
 per_page = top[2].selectbox("Per page", [24, 48, 96], index=1, label_visibility="collapsed")
 st.toggle("Search my notes and species IDs too", key="use_notes", value=True,
@@ -952,15 +845,25 @@ if chips or tokenize(query):
         slot.button(label, on_click=cb, args=args, key=key,
                     type="primary" if key == "chip::q" else "secondary")
 
+def by_date(ids, newest=False):
+    dated = sorted((i for i in ids if df.date[i]), key=lambda i: (df.date[i], df.image[i]),
+                   reverse=newest)
+    return dated + [i for i in ids if not df.date[i]]  # screenshots (no date) go last
+
+
 ids = df.index[result]
 if sort == "Best match" and tokenize(query):
     ids = sorted(ids, key=lambda i: (-scores[i], df.image[i]))
 elif sort in ("Newest first", "Oldest first"):
-    dated = sorted((i for i in ids if df.date[i]), key=lambda i: (df.date[i], df.image[i]),
-                   reverse=sort == "Newest first")
-    ids = dated + [i for i in ids if not df.date[i]]  # screenshots (no date) go last
-else:
-    ids = list(ids)
+    ids = by_date(ids, newest=sort == "Newest first")
+elif sort == "In season now":
+    # photos from the current season (by today's date) first, oldest first
+    now = SEASONS[datetime.date.today().month]
+    ordered_ids = by_date(ids)
+    ids = [i for i in ordered_ids if df.at[i, "facet: Season"] == now] + \
+          [i for i in ordered_ids if df.at[i, "facet: Season"] != now]
+else:   # Best match with no search typed: oldest first
+    ids = by_date(ids)
 
 # go back to page 1 whenever the result set changes
 sig = (tuple(k for _, k in chips), query, use_notes, sort, per_page)
@@ -1042,7 +945,7 @@ def detail(i):
     name shows large above the table instead, lined up with it."""
     r = df.loc[i]
     name = display_name(r)
-    title = (name if r.notes else species_html(name, md=True)) if name else "Unidentified"
+    title = species_html(name, md=True) if name else "Unidentified"
     dialog(title, width="large")(detail_body)(i)
 
 

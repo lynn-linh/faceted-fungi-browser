@@ -29,6 +29,23 @@ UNIDENTIFIED = "Not identified"
 # add e.g. "Wildland": ["Oak woodland", "Redwood forest"].
 HABITAT_GROUPS = {}
 
+def tidy_species(v):
+    """Genus capitalized, species epithet lowercase: "hypholoma Fasciculare" ->
+    "Hypholoma fasciculare". A word after "on"/"and" is another genus, so it's
+    capitalized too ("Hypomyces microspermus on Xerocomellus"). A bare "?" or
+    "??" means not identified."""
+    words = " ".join(str(v or "").split()).split()
+    if not words or all(set(w) <= {"?"} for w in words):
+        return ""
+    out = []
+    for j, w in enumerate(words):
+        genus = j == 0 or words[j - 1].lower() in {"on", "and"}
+        if w.lower() in {"on", "and"} or not genus:
+            out.append(w.lower())
+        else:
+            out.append(w[:1].upper() + w[1:].lower())
+    return " ".join(out)
+
 def clean(v):
     v = "" if v is None else str(v).strip()
     return v[:1].upper() + v[1:] if v else ""
@@ -60,7 +77,7 @@ for r in labels:
     for col, label in FACETS.items():
         row[f"facet: {label}"] = clean(r.get(col))
     date = str(r.get("capture_date") or "")[:10]
-    species = " ".join(str(r.get(SPECIES_COL) or "").split())  # tidy stray spaces
+    species = tidy_species(r.get(SPECIES_COL))
     row["species"] = species
     row["facet: Species"] = species or UNIDENTIFIED
     row["date"] = date

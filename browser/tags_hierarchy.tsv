@@ -1,15 +1,22 @@
 Species: Agaricus > Agaricus bernardii
+Species: Agaricus > Agaricus campestris
 Species: Agaricus > Agaricus sp.
 Species: Amanita > Amanita phalloides
 Species: Amanita > Amanita velosa
 Species: Clathrus > Clathrus archeri
 Species: Clathrus > Clathrus ruber
+Species: Entoloma > Entoloma ferruginans
+Species: Entoloma > Entoloma medianox
 Species: Ganoderma > Ganoderma applanatum
 Species: Ganoderma > Ganoderma brownii
 Species: Ganoderma > Ganoderma oregonense
+Species: Ganoderma > Ganoderma sp.
 Species: Ganoderma > Ganoderma sp. ?
+Species: Geastrum > Geastrum
+Species: Geastrum > Geastrum sp.
 Species: Hygrocybe > Hygrocybe flavescens
 Species: Hygrocybe > Hygrocybe laetissima
+Species: Hygrocybe > Hygrocybe sp.
 Species: Hypomyces > Hypomyces lactifluorum
 Species: Hypomyces > Hypomyces microspermus
 Species: Hypomyces > Hypomyces microspermus on Xerocomellus
@@ -19,3 +26,8 @@ Species: Mycena > Mycena acicula
 Species: Mycena > Mycena sp.
 Species: Pleurotus > Pleurotus djamor
 Species: Pleurotus > Pleurotus eryngii
+Species: Pleurotus > Pleurotus ostreatus
+Species: Suillus > Suillus and Gomphidius
+Species: Suillus > Suillus caerulescens
+Species: Tricholoma > Tricholoma fracticum
+Species: Tricholoma > Tricholoma sp.
